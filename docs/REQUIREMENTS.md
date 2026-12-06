@@ -1,7 +1,7 @@
 School Management System — Requirements Specification
 Document type: Functional and non-functional requirements
 Initial release: English voice commands
-Authentication: Not included in the initial release
+Authentication: One local administrator account
 Scope: Desktop school administration application with a fixed-command voice assistant
 
 1. Purpose
@@ -17,12 +17,14 @@ The initial voice-assistant goal is to let an administrator navigate to a page a
 4. Maintain historical academic-year and enrollment records.
 5. Reduce repetitive administration through predefined voice commands.
 6. Allow the administrator to use voice commands alongside normal mouse and keyboard interaction.
-7. Keep the initial system simple, without login or user-account management.
+7. Keep access simple with one administrator login and no roles or permission-management screens.
 8. Users and access
    3.1 Initial user
 
 - The initial release is intended for an administrator or authorized school-office operator.
-- The initial release will not include a login page, user registration, roles, or permission-management screens.
+- The initial release shall require the single administrator to sign in.
+- On first run, the administrator shall create the fixed `admin` account password before accessing school data.
+- The initial release will not include multiple accounts, roles, or permission-management screens.
 - The application is intended to run in a controlled environment. It must not expose an unauthenticated administration API to an untrusted network.
   3.2 Interaction methods
 - All supported operations must be available through the graphical interface.
@@ -510,7 +512,9 @@ The assistant shall provide feedback through:
 - Database backup and restore procedures shall be documented.
 - The system shall warn the administrator when a required database connection is unavailable.
   6.5 Security
-- The initial release shall not include application login.
+- The application shall require administrator authentication before exposing school-management operations.
+- The first-run setup shall allow creation of exactly one administrator account.
+- The application shall store a password hash rather than a plaintext password.
 - The application and backend shall be restricted to the intended local environment.
 - The backend shall validate every request, even when requests originate from the desktop interface.
 - Financial and admission operations shall be validated server-side.

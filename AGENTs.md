@@ -5,6 +5,7 @@ Instructions for AI coding agents and contributors. Read this file fully before 
 - Product scope: [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md)
 - Base database schema: [`docs/schema/0001_base_schema.sql`](docs/schema/0001_base_schema.sql)
 - Voice assistant schema (migration 0004): [`docs/schema/0004_voice_assistant.sql`](docs/schema/0004_voice_assistant.sql). The SQL for migration 0002 lives in `SYSTEM_DESIGN.md` section 5.3.
+- Single-administrator authentication schema (migration 0005): [`docs/schema/0005_single_admin_auth.sql`](docs/schema/0005_single_admin_auth.sql).
 - Architecture, schema amendments, API, workflows: [`docs/SYSTEM_DESIGN.md`](docs/SYSTEM_DESIGN.md)
 - Frontend visual language and design reference: [`docs/FRONTEND_DESIGN_GUIDE.md`](docs/FRONTEND_DESIGN_GUIDE.md)
 
@@ -25,7 +26,7 @@ A desktop school administration app for **Classes 1–10** (no sections): admiss
 | Tooling                       | `uv`, ruff, pyright, pytest + Testcontainers, `pnpm`, ESLint, Vitest, Playwright                                                                                                                                                            |
 | Voice assistant (added later) | Fixed-command English assistant for navigation and supported form entry. It does not interpret open-ended conversation or invent actions. Design in `SYSTEM_DESIGN.md` section 15; built in Phases 9 to 11 |
 
-**No login or authentication in v1.** Do not add any. Keep the `get_actor()` seam described in the design doc.
+**Authentication:** require the single local `admin` account for school-management operations. Keep login simple: no multi-user accounts, roles, or permission-management screens. Passwords must remain hashed and protected API routes must enforce the administrator session.
 
 ---
 
@@ -203,7 +204,7 @@ A task is **done** when:
 - Changing the meaning of existing columns, invariants or invoice rules.
 - Adding a runtime dependency (backend or frontend) or a Tauri capability.
 - Anything that changes printed documents' legal content (receipt/invoice wording).
-- Introducing authentication, partial payments, refunds or payroll (out of v1 scope).
+- Adding multi-user authentication, partial payments, refunds or payroll (out of v1 scope).
 - Adding a speech-recognition provider that sends audio outside the local device, or changing voice-data retention.
 - Changing which consequential voice actions require confirmation or how confirmation is bound to an action.
 
@@ -280,7 +281,7 @@ Size key: **S** ≈ ≤ 1 day, **M** ≈ 2–4 days, **L** ≈ 1+ week (for one 
 
 - [ ] P1.1 Alembic `0001` = base schema verbatim; `0002` = amendments from the design doc; `0003` = idempotent seed (classes 1–10, fee types, sequences, default settings)
 - [ ] P1.2 ORM models for all tables; `alembic check` in CI
-- [ ] P1.3 `core`: money, clock, sequences (gapless, year reset), unit of work, error mapping, `get_actor` stub, `X-App-Secret` check
+- [ ] P1.3 `core`: money, clock, sequences (gapless, year reset), unit of work, error mapping, authenticated `get_actor`, `X-App-Secret` check
 - [ ] P1.4 Settings service + API (`app_settings`, number sequence config); typed settings model
 - [ ] P1.5 Academic years: CRUD, set-current (transactional), classes list
 - [ ] P1.6 Frontend shell: layout, navigation, error boundary, toasts, shared components (DataTable, MoneyText, MoneyInput, DatePicker, ConfirmDialog, empty states)
@@ -347,10 +348,10 @@ Size key: **S** ≈ ≤ 1 day, **M** ≈ 2–4 days, **L** ≈ 1+ week (for one 
 
 ### Phase 7 — Dashboard and reports (M)
 
-- [ ] P7.1 `reports/queries.py`: collection (daily/monthly/yearly), outstanding, admissions, book and package sales, class distribution
-- [ ] P7.2 Dashboard endpoint and screen
-- [ ] P7.3 Report screens with filters, print layout and CSV export (AT-18)
-- [ ] P7.4 Verify report totals against independent SQL in tests
+- [x] P7.1 `reports/queries.py`: collection (daily/monthly/yearly), outstanding, admissions, book and package sales, class distribution
+- [x] P7.2 Dashboard endpoint and screen
+- [x] P7.3 Report screens with filters, print layout and CSV export (AT-18)
+- [x] P7.4 Verify report totals against independent SQL in tests
 
 **Exit:** dashboard and all listed reports match fixture data.
 

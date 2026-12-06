@@ -1,7 +1,7 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "Add your description here"
+description = "School Management System Backend API"
 readme = "README.md"
 authors = [
     { name = "Muhammad Zain Azhar Siddiqui", email = "zaina.azhar2005@gmail.com" }
@@ -17,9 +17,36 @@ dependencies = [
     "uvicorn[standard]>=0.55.0",
 ]
 
-[project.scripts]
-backend = "backend:main"
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "hypothesis>=6.130.0",
+    "pyright>=1.1.390",
+    "pytest>=8.3.5",
+    "ruff>=0.9.0",
+]
 
-[build-system]
-requires = ["uv_build>=0.10.4,<0.11.0"]
-build-backend = "uv_build"
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "voice: deterministic tests for the fixed-command English voice assistant",
+    "integration: tests requiring PostgreSQL",
+    "concurrency: multi-threaded concurrency tests against PostgreSQL",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501", "B008"]
+
+[tool.pyright]
+pythonVersion = "3.13"
+typeCheckingMode = "standard"
+include = ["app", "tests"]

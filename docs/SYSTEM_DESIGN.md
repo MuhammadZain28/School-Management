@@ -10,7 +10,7 @@
 
 | Item        | Decision                                                                                                                              |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Users       | 1–5 office staff, no login in v1                                                                                                      |
+| Users       | One local administrator account; no roles or multi-user account management                                                          |
 | Data volume | ≤ 3,000 students, ≤ 60 teachers, ~10 years of history. Tiny for PostgreSQL; no caching, queues or read replicas needed                |
 | Classes     | 1–10, no sections                                                                                                                     |
 | Currency    | Single currency (Rs.), 2 decimal places                                                                                               |
@@ -19,7 +19,7 @@
 | Language    | English UI and fixed English voice commands; database text remains UTF-8 for names and other entered data                           |
 | Voice       | Fixed English commands for supported navigation and form entry; consequential actions require explicit confirmation (section 15)     |
 
-Out of scope for v1: authentication, partial payments, refunds/credit notes, payroll, holidays calendar, SMS/WhatsApp, multi-school, open-ended conversational voice actions, and background/always-on listening. Additional fixed voice commands for other modules are enabled only when those workflows are implemented and explicitly registered.
+Out of scope for v1: multi-user accounts and roles, partial payments, refunds/credit notes, payroll, holidays calendar, SMS/WhatsApp, multi-school, open-ended conversational voice actions, and background/always-on listening. Additional fixed voice commands for other modules are enabled only when those workflows are implemented and explicitly registered.
 
 ---
 
@@ -88,8 +88,8 @@ Rules: routers contain no business logic; services never import FastAPI; service
 | D7  | Full payment is enforced by the database (composite FK on `(invoice_id, amount_paid)` → `(id, total_amount)`), not only by code                                                                               | Cannot be bypassed by a bug or script                                                                      |
 | D8  | Wire format is `snake_case`; TypeScript types are generated from OpenAPI                                                                                                                                      | No mapping layer, no hand-written API types                                                                |
 | D9  | Printing uses HTML/CSS print templates rendered in the webview                                                                                                                                                | Editable invoice formats without a PDF library; verified in a Phase 0 spike, with ReportLab as fallback    |
-| D10 | Backend binds to `127.0.0.1` by default; a per-launch secret header ties the sidecar to the Tauri app                                                                                                         | Cheap hardening while there is no login                                                                    |
-| D11 | A single `get_actor()` dependency returns a stub "system" actor. Write services take an `ActionContext(actor, source, voice_command_id)`                                                                      | Seam for adding authentication later without touching routers; also marks and traces actions made by voice |
+| D10 | Backend binds to `127.0.0.1` by default; a per-launch secret header ties the sidecar to the Tauri app                                                                                                         | Limits access to the local desktop app                                                                      |
+| D11 | One `get_actor()` dependency resolves the active administrator session. Write services take an `ActionContext(actor, source, voice_command_id)`                                                              | Identifies the operator consistently and traces actions made by voice                                       |
 | D12 | Voice recognition maps only to an explicit English command catalogue and predefined actions; no open-ended conversational or model-generated actions                                                        | Predictable behavior and a clear boundary for supported voice operations                                   |
 | D13 | Voice may navigate and populate supported form fields, but consequential actions require explicit confirmation tied to that pending action                                                                  | Recognition errors must not submit or alter records without operator approval                               |
 | D14 | Unknown, ambiguous, invalid, or low-confidence input asks for clarification or correction; it never triggers an approximate action                                                                            | Prevents unintended navigation, data entry, or writes                                                       |
@@ -629,18 +629,18 @@ Dedicated routes (`/print/invoice/:id`, `/print/receipt/:id`, `/print/report/...
 
 ---
 
-## 10. Security (no authentication in v1)
+## 10. Security and administrator access
 
 1. Default bind is `127.0.0.1`; the port is random.
-2. Every request must carry `X-App-Secret` (per-launch secret shared only with the Tauri app) in Mode A.
-3. Mode B (LAN) is opt-in via config, shows a persistent UI banner "No login: network access is unrestricted", requires firewall rules limiting access to the school LAN, and logs client IPs.
-4. Database user used at runtime has no DDL rights (migrations use a separate owner role).
-5. DB-level immutability (section 5.3) protects financial history even from bugs.
-6. `audit_log` records sensitive operations.
-7. All SQL is parameterized (SQLAlchemy); no string-built queries.
-8. Backups contain personal data of minors: stored in a folder chosen by the school; recommend disk encryption.
-9. **Voice assistant:** only explicitly registered English commands are executable; recognized text is untrusted input, consequential actions require action-specific confirmation, and listening is user-activated (section 15).
-10. **Authentication readiness:** routers already depend on `get_actor()`. Adding login later means swapping that dependency, adding `created_by` columns, and a users table. No handler rewrites.
+2. Protected `/api/v1` operations require an active administrator bearer session. Authentication setup, login, and status endpoints are limited by `X-App-Secret` when the sidecar secret is configured.
+3. First run requires setting a password for the single fixed `admin` account. Passwords are stored as salted PBKDF2 hashes; opaque session tokens are stored as hashes and expire after 12 hours.
+4. Mode B (LAN) is opt-in via config, displays a persistent network-access notice, requires firewall rules limiting access to the school LAN, and logs client IPs.
+5. Database user used at runtime has no DDL rights (migrations use a separate owner role).
+6. DB-level immutability (section 5.3) protects financial history even from bugs.
+7. `audit_log` records sensitive operations.
+8. All SQL is parameterized (SQLAlchemy); no string-built queries.
+9. Backups contain personal data of minors: stored in a folder chosen by the school; recommend disk encryption.
+10. **Voice assistant:** only explicitly registered English commands are executable; recognized text is untrusted input, consequential actions require action-specific confirmation, and listening is user-activated (section 15).
 
 ---
 

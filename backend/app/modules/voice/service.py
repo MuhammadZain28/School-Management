@@ -1,0 +1,1166 @@
+import hashlib
+import json
+import re
+import uuid
+from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core import clock
+from app.core.db import unit_of_work
+from app.core.deps import ActionContext, Actor, write_audit_log
+from app.core.errors import ConflictError, DomainError, ForbiddenError, NotFoundError
+from app.core.money import quantize_2dp
+from app.modules.academic.models import SchoolClass
+from app.modules.settings.service import get_voice_settings
+from app.modules.students.schemas import AdmissionCreateRequest
+from app.modules.students.service import admit_student
+from app.modules.voice.catalogue import (
+    COMMAND_CATALOGUE,
+    COMMANDS_BY_NAME,
+    CONSEQUENTIAL_COMMANDS,
+    CommandDefinition,
+)
+from app.modules.voice.models import VoiceCommand, VoiceSession, VoiceTurn
+from app.modules.voice.schemas import (
+    FieldUpdateInstruction,
+    PendingConfirmationInfo,
+    VoiceCancelResponse,
+    VoiceCommandCatalogItem,
+    VoiceConfirmRequest,
+    VoiceConfirmResponse,
+    VoiceFormState,
+    VoiceSessionCloseResponse,
+    VoiceTurnRequest,
+    VoiceTurnResponse,
+)
+
+LOW_CONFIDENCE_THRESHOLD = Decimal("0.65")
+COMMAND_TTL_SECONDS = 120
+
+ADMISSION_FIELD_ORDER = (
+    "full_name",
+    "father_name",
+    "contact_number",
+    "address",
+    "date_of_birth",
+    "gender",
+    "admission_date",
+    "class_id",
+    "monthly_fee",
+    "admission_fee",
+)
+
+FIELD_PROMPTS: dict[str, str] = {
+    "full_name": "Please say the student's full name.",
+    "father_name": "Please say father's name.",
+    "contact_number": "Please say the contact number.",
+    "address": "Please say the address.",
+    "date_of_birth": "Please say date of birth (YYYY-MM-DD or DD Month YYYY).",
+    "gender": "Please say gender: male, female, or other.",
+    "admission_date": "Please say admission date (YYYY-MM-DD or today).",
+    "class_id": "Please say class from Class 1 to Class 10.",
+    "monthly_fee": "Please say monthly fee amount.",
+    "admission_fee": "Please say admission fee amount.",
+}
+
+WORD_TO_CLASS_NUM: dict[str, int] = {
+    "1": 1,
+    "one": 1,
+    "first": 1,
+    "2": 2,
+    "two": 2,
+    "second": 2,
+    "3": 3,
+    "three": 3,
+    "third": 3,
+    "4": 4,
+    "four": 4,
+    "fourth": 4,
+    "5": 5,
+    "five": 5,
+    "fifth": 5,
+    "6": 6,
+    "six": 6,
+    "sixth": 6,
+    "7": 7,
+    "seven": 7,
+    "seventh": 7,
+    "8": 8,
+    "eight": 8,
+    "eighth": 8,
+    "9": 9,
+    "nine": 9,
+    "ninth": 9,
+    "10": 10,
+    "ten": 10,
+    "tenth": 10,
+}
+
+
+def normalize_phrase(text: str) -> str:
+    cleaned = text.lower().strip()
+    cleaned = cleaned.replace("'", "").replace("\u2019", "")
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def match_fixed_command(raw_text: str) -> tuple[CommandDefinition | None, str | None]:
+    """Match recognized speech strictly against the fixed English command catalogue.
+
+    Returns (command, error_code) where error_code is None on unambiguous match,
+    'AMBIGUOUS_COMMAND' if multiple commands match, or 'UNKNOWN_COMMAND' otherwise.
+    """
+    norm = normalize_phrase(raw_text)
+    if not norm:
+        return None, "UNKNOWN_COMMAND"
+
+    exact_matches = [cmd for cmd in COMMAND_CATALOGUE if norm in cmd.aliases]
+    if len(exact_matches) == 1:
+        return exact_matches[0], None
+    if len(exact_matches) > 1:
+        return None, "AMBIGUOUS_COMMAND"
+
+    # Explicit confirmation phrase in awaiting_confirmation state is handled by caller,
+    # and we never fuzzy-match arbitrary unknown speech to a registered command.
+    return None, "UNKNOWN_COMMAND"
+
+
+def compute_action_hash(command_name: str, payload: dict[str, Any]) -> str:
+    canonical = json.dumps(
+        {"command": command_name, "payload": payload},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _parse_date_input(raw_text: str) -> date | None:
+    cleaned = raw_text.strip()
+    if cleaned.lower() in ("today", "todays date"):
+        return clock.today()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"):
+        try:
+            return datetime.strptime(cleaned, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_amount_input(raw_text: str) -> Decimal | None:
+    cleaned = (
+        raw_text.lower()
+        .replace("rupees", "")
+        .replace("rs.", "")
+        .replace("rs", "")
+        .replace(",", "")
+        .strip()
+    )
+    if not re.fullmatch(r"\d+(\.\d{1,2})?", cleaned):
+        return None
+    try:
+        val = quantize_2dp(cleaned)
+        return val if val >= Decimal("0.00") else None
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _parse_class_input(raw_text: str, db: Session) -> tuple[int | None, str | None]:
+    norm = normalize_phrase(raw_text)
+    norm = re.sub(r"^(select\s+)?class\s+", "", norm).strip()
+    sort_order = WORD_TO_CLASS_NUM.get(norm)
+    if sort_order is None or not (1 <= sort_order <= 10):
+        return None, "Only Classes 1 through 10 are supported. Please repeat a valid class."
+    cls = db.scalar(
+        select(SchoolClass).where(
+            SchoolClass.sort_order == sort_order, SchoolClass.is_active.is_(True)
+        )
+    )
+    if cls is None:
+        return None, f"Class {sort_order} is currently inactive."
+    return cls.id, None
+
+
+def validate_field_value(field_name: str, raw_text: str, db: Session) -> tuple[Any, str | None]:
+    """Validate a spoken field value using the same constraints as the GUI form."""
+    val = raw_text.strip()
+    if field_name in ("full_name", "father_name"):
+        if not val or len(val) > 150:
+            return None, f"Please say a valid {field_name.replace('_', ' ')} (1 to 150 characters)."
+        return val, None
+
+    if field_name == "contact_number":
+        compact = re.sub(r"[\s\-()]", "", val)
+        if not re.fullmatch(r"\+?\d{7,20}", compact) or len(val) > 30:
+            return None, "Contact number appears unclear. Please repeat the digits clearly."
+        # Preserve original digits/leading zero formatting
+        return re.sub(r"\s+", "", val), None
+
+    if field_name == "address":
+        if not val:
+            return None, "Address cannot be empty. Please repeat the address."
+        return val, None
+
+    if field_name in ("date_of_birth", "admission_date"):
+        parsed_date = _parse_date_input(val)
+        if parsed_date is None:
+            return (
+                None,
+                "Date was not recognized. Please repeat in YYYY-MM-DD or DD Month YYYY format.",
+            )
+        return parsed_date.isoformat(), None
+
+    if field_name == "gender":
+        g = val.lower()
+        if g not in ("male", "female", "other"):
+            return None, "Please say male, female, or other."
+        return g, None
+
+    if field_name == "class_id":
+        return _parse_class_input(val, db)
+
+    if field_name in ("monthly_fee", "admission_fee"):
+        amt = _parse_amount_input(val)
+        if amt is None:
+            return None, "Fee amount was not recognized. Please repeat a numeric amount."
+        return f"{amt:.2f}", None
+
+    return None, "Unsupported field for voice entry."
+
+
+def _build_admission_request(form: VoiceFormState) -> AdmissionCreateRequest:
+    if not form.full_name.strip():
+        raise DomainError(
+            "VALIDATION_ERROR", "Student name is required before submitting admission."
+        )
+    if not form.father_name.strip():
+        raise DomainError(
+            "VALIDATION_ERROR", "Father's name is required before submitting admission."
+        )
+    if form.class_id is None:
+        raise DomainError(
+            "VALIDATION_ERROR", "Class (1-10) is required before submitting admission."
+        )
+    if not form.admission_date.strip():
+        raise DomainError(
+            "VALIDATION_ERROR", "Admission date is required before submitting admission."
+        )
+
+    try:
+        adm_date = date.fromisoformat(form.admission_date)
+    except ValueError as exc:
+        raise DomainError(
+            "VALIDATION_ERROR", "Invalid admission date format (expected YYYY-MM-DD)."
+        ) from exc
+
+    dob = None
+    if form.date_of_birth.strip():
+        try:
+            dob = date.fromisoformat(form.date_of_birth)
+        except ValueError as exc:
+            raise DomainError(
+                "VALIDATION_ERROR", "Invalid date of birth format (expected YYYY-MM-DD)."
+            ) from exc
+
+    monthly = _parse_amount_input(form.monthly_fee or "0")
+    if monthly is None:
+        raise DomainError("VALIDATION_ERROR", "Valid monthly fee is required.")
+    admission_fee = _parse_amount_input(form.admission_fee or "0")
+    if admission_fee is None:
+        raise DomainError("VALIDATION_ERROR", "Valid admission fee is required.")
+
+    gender_val: Any = form.gender.strip().lower() if form.gender.strip() else None
+    if gender_val is not None and gender_val not in ("male", "female", "other"):
+        raise DomainError("VALIDATION_ERROR", "Gender must be male, female, or other.")
+
+    return AdmissionCreateRequest(
+        full_name=form.full_name.strip(),
+        father_name=form.father_name.strip(),
+        contact_number=form.contact_number.strip() or None,
+        address=form.address.strip() or None,
+        date_of_birth=dob,
+        gender=gender_val,
+        admission_date=adm_date,
+        class_id=form.class_id,
+        monthly_fee=monthly,
+        admission_fee=admission_fee,
+        generate_admission_invoice=form.generate_admission_invoice,
+    )
+
+
+def _next_turn_no(db: Session, session_id: uuid.UUID) -> int:
+    max_turn = db.scalar(
+        select(func.max(VoiceTurn.turn_no)).where(VoiceTurn.session_id == session_id)
+    )
+    return int(max_turn or 0) + 1
+
+
+def _record_turns(
+    db: Session,
+    *,
+    session_id: uuid.UUID,
+    command_id: int | None,
+    stt_provider: str,
+    stt_confidence: Decimal | None,
+    audio_ms: int | None,
+) -> None:
+    turn_no = _next_turn_no(db, session_id)
+    db.add(
+        VoiceTurn(
+            session_id=session_id,
+            command_id=command_id,
+            turn_no=turn_no,
+            role="user",
+            input_mode="voice",
+            stt_provider=stt_provider,
+            stt_confidence=stt_confidence,
+            audio_ms=audio_ms,
+        )
+    )
+    db.add(
+        VoiceTurn(
+            session_id=session_id,
+            command_id=command_id,
+            turn_no=turn_no + 1,
+            role="assistant",
+            input_mode=None,
+        )
+    )
+    db.flush()
+
+
+def list_command_catalogue() -> list[VoiceCommandCatalogItem]:
+    return [
+        VoiceCommandCatalogItem(
+            command_name=c.command_name,
+            canonical_phrase=c.canonical_phrase,
+            aliases=list(c.aliases),
+            group=c.group,
+            description=c.description,
+            requires_confirmation=c.requires_confirmation,
+        )
+        for c in COMMAND_CATALOGUE
+    ]
+
+
+def _get_or_create_session(db: Session, session_id: uuid.UUID | None) -> VoiceSession:
+    if session_id is not None:
+        vs = db.get(VoiceSession, session_id)
+        if vs is not None and vs.status == "active":
+            vs.last_activity_at = clock.now()
+            return vs
+    vs = VoiceSession(
+        started_at=clock.now(),
+        last_activity_at=clock.now(),
+        language="en",
+        status="active",
+    )
+    db.add(vs)
+    db.flush()
+    return vs
+
+
+def _expire_stale_open_commands(db: Session, session_id: uuid.UUID, now_ts: datetime) -> None:
+    stale = list(
+        db.scalars(
+            select(VoiceCommand).where(
+                VoiceCommand.session_id == session_id,
+                VoiceCommand.status.in_(("collecting", "awaiting_confirmation")),
+                VoiceCommand.expires_at <= now_ts,
+            )
+        ).all()
+    )
+    for cmd in stale:
+        cmd.status = "expired"
+    if stale:
+        db.flush()
+
+
+def _execute_confirmed_command(
+    db: Session,
+    cmd: VoiceCommand,
+    method: str,
+    action_hash: str,
+    form_state: VoiceFormState | None,
+    actor: Actor,
+) -> VoiceConfirmResponse:
+    now_ts = clock.now()
+    cmd.confirmed_action_hash = action_hash
+    cmd.confirmation_method = method
+    cmd.confirmed_at = now_ts
+    cmd.status = "executing"
+    db.flush()
+
+    ctx = ActionContext(actor=actor, source="voice", voice_command_id=cmd.id)
+
+    if cmd.command_name == "admission.submit":
+        if form_state is None:
+            cmd.status = "failed"
+            cmd.error_code = "VALIDATION_ERROR"
+            raise DomainError("VALIDATION_ERROR", "Form state is required to submit admission.")
+        req = _build_admission_request(form_state)
+        result = admit_student(req, ctx, session=db)
+        cmd.status = "executed"
+        cmd.executed_at = clock.now()
+        write_audit_log(
+            db,
+            ctx,
+            action="voice.command.execute",
+            entity_type="voice_commands",
+            entity_id=cmd.id,
+            details={"command_name": cmd.command_name},
+        )
+        db.flush()
+        return VoiceConfirmResponse(
+            command_id=cmd.id,
+            command_name=cmd.command_name,
+            state="completed",
+            assistant_message=f"Admission submitted successfully. Admission number is {result.student.admission_no}.",
+            ui_action="admission_submitted",
+            admission_result=result.model_dump(mode="json"),
+        )
+
+    if cmd.command_name == "admission.clear_form":
+        cmd.status = "executed"
+        cmd.executed_at = clock.now()
+        write_audit_log(
+            db,
+            ctx,
+            action="voice.command.execute",
+            entity_type="voice_commands",
+            entity_id=cmd.id,
+            details={"command_name": cmd.command_name},
+        )
+        db.flush()
+        return VoiceConfirmResponse(
+            command_id=cmd.id,
+            command_name=cmd.command_name,
+            state="completed",
+            assistant_message="Admission form cleared.",
+            ui_action="clear_form",
+        )
+
+    raise DomainError("UNSUPPORTED_COMMAND", f"Command '{cmd.command_name}' cannot be confirmed.")
+
+
+def process_voice_turn(
+    payload: VoiceTurnRequest,
+    actor: Actor,
+    session: Session | None = None,
+) -> VoiceTurnResponse:
+    with unit_of_work(session) as db:
+        vcfg = get_voice_settings(session=db)
+        if not vcfg.enabled:
+            raise ForbiddenError(
+                code="VOICE_DISABLED",
+                message="Voice assistant is disabled in Settings. You can complete all tasks with mouse and keyboard or enable voice in Settings.",
+            )
+
+        now_ts = clock.now()
+        vs = _get_or_create_session(db, payload.session_id)
+        _expire_stale_open_commands(db, vs.id, now_ts)
+
+        open_cmd = db.scalar(
+            select(VoiceCommand)
+            .where(
+                VoiceCommand.session_id == vs.id,
+                VoiceCommand.status.in_(("collecting", "awaiting_confirmation")),
+            )
+            .with_for_update()
+        )
+
+        # Confidence check (AT-30): never accept low-confidence speech for consequential actions or values
+        if payload.stt_confidence is not None and payload.stt_confidence < LOW_CONFIDENCE_THRESHOLD:
+            _record_turns(
+                db,
+                session_id=vs.id,
+                command_id=open_cmd.id if open_cmd else None,
+                stt_provider=payload.stt_provider,
+                stt_confidence=payload.stt_confidence,
+                audio_ms=payload.audio_ms,
+            )
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=open_cmd.id if open_cmd else None,
+                state="error",
+                recognized_text=payload.recognized_text,
+                assistant_message="Speech recognition confidence was too low. Please repeat or edit using keyboard/mouse.",
+                error_code="LOW_CONFIDENCE",
+                pending_confirmation=(
+                    PendingConfirmationInfo(
+                        command_id=open_cmd.id,
+                        command_name=open_cmd.command_name or "",
+                        action_hash=open_cmd.action_hash or "",
+                        summary="Please confirm or cancel the pending action.",
+                    )
+                    if open_cmd and open_cmd.status == "awaiting_confirmation"
+                    else None
+                ),
+            )
+
+        norm = normalize_phrase(payload.recognized_text)
+
+        # 1. Pending confirmation state
+        if open_cmd is not None and open_cmd.status == "awaiting_confirmation":
+            if norm in ("no", "cancel", "cancel current task", "cancel task", "cancel admission"):
+                open_cmd.status = "cancelled"
+                _record_turns(
+                    db,
+                    session_id=vs.id,
+                    command_id=open_cmd.id,
+                    stt_provider=payload.stt_provider,
+                    stt_confidence=payload.stt_confidence,
+                    audio_ms=payload.audio_ms,
+                )
+                return VoiceTurnResponse(
+                    session_id=vs.id,
+                    command_id=open_cmd.id,
+                    state="idle",
+                    recognized_text=payload.recognized_text,
+                    matched_command="voice.cancel_task",
+                    assistant_message="Pending action cancelled. No changes were saved.",
+                    ui_action="cancelled",
+                )
+
+            if norm in ("stop listening", "stop microphone"):
+                open_cmd.status = "cancelled"
+                _record_turns(
+                    db,
+                    session_id=vs.id,
+                    command_id=open_cmd.id,
+                    stt_provider=payload.stt_provider,
+                    stt_confidence=payload.stt_confidence,
+                    audio_ms=payload.audio_ms,
+                )
+                return VoiceTurnResponse(
+                    session_id=vs.id,
+                    command_id=open_cmd.id,
+                    state="idle",
+                    recognized_text=payload.recognized_text,
+                    matched_command="voice.stop_listening",
+                    assistant_message="Listening stopped and pending confirmation cancelled.",
+                    ui_action="stop_listening",
+                )
+
+            is_confirm_phrase = (
+                open_cmd.command_name == "admission.submit"
+                and norm in ("confirm admission", "confirm", "yes")
+            ) or (
+                open_cmd.command_name == "admission.clear_form"
+                and norm in ("confirm clear", "confirm", "yes")
+            )
+            if is_confirm_phrase:
+                # Recompute hash for admission.submit to guarantee action-binding (AT-30 / invariant 14)
+                if open_cmd.command_name == "admission.submit":
+                    current_hash = compute_action_hash(
+                        "admission.submit", payload.form_state.model_dump()
+                    )
+                else:
+                    current_hash = compute_action_hash(
+                        "admission.clear_form", {"action": "clear_form"}
+                    )
+
+                if current_hash != open_cmd.action_hash:
+                    open_cmd.status = "expired"
+                    _record_turns(
+                        db,
+                        session_id=vs.id,
+                        command_id=open_cmd.id,
+                        stt_provider=payload.stt_provider,
+                        stt_confidence=payload.stt_confidence,
+                        audio_ms=payload.audio_ms,
+                    )
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        command_id=open_cmd.id,
+                        state="error",
+                        recognized_text=payload.recognized_text,
+                        assistant_message="Form values changed after confirmation was requested. Please submit again for a new confirmation.",
+                        error_code="STALE_CONFIRMATION",
+                    )
+
+                res = _execute_confirmed_command(
+                    db,
+                    open_cmd,
+                    method="voice",
+                    action_hash=current_hash,
+                    form_state=payload.form_state,
+                    actor=actor,
+                )
+                _record_turns(
+                    db,
+                    session_id=vs.id,
+                    command_id=open_cmd.id,
+                    stt_provider=payload.stt_provider,
+                    stt_confidence=payload.stt_confidence,
+                    audio_ms=payload.audio_ms,
+                )
+                return VoiceTurnResponse(
+                    session_id=vs.id,
+                    command_id=open_cmd.id,
+                    state=res.state,
+                    recognized_text=payload.recognized_text,
+                    matched_command=open_cmd.command_name,
+                    assistant_message=res.assistant_message,
+                    ui_action=res.ui_action,
+                    admission_result=res.admission_result,
+                )
+
+            # Unrelated speech while confirmation is pending MUST NOT confirm or cancel silently
+            _record_turns(
+                db,
+                session_id=vs.id,
+                command_id=open_cmd.id,
+                stt_provider=payload.stt_provider,
+                stt_confidence=payload.stt_confidence,
+                audio_ms=payload.audio_ms,
+            )
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=open_cmd.id,
+                state="awaiting_confirmation",
+                recognized_text=payload.recognized_text,
+                assistant_message="Confirmation is still pending. Please say Confirm or Cancel.",
+                error_code="CONFIRMATION_REQUIRED",
+                pending_confirmation=PendingConfirmationInfo(
+                    command_id=open_cmd.id,
+                    command_name=open_cmd.command_name or "",
+                    action_hash=open_cmd.action_hash or "",
+                    summary="Please confirm or cancel the pending action.",
+                ),
+            )
+
+        # 2. Collecting field value state (awaiting_input)
+        if open_cmd is not None and open_cmd.status == "collecting":
+            # Only explicit stop/cancel/repeat/help interrupt field value capture
+            matched_interrupt, _ = match_fixed_command(payload.recognized_text)
+            if matched_interrupt and matched_interrupt.command_name in (
+                "voice.stop_listening",
+                "voice.cancel_task",
+                "admission.cancel_entry",
+                "form.repeat",
+                "voice.help",
+            ):
+                if matched_interrupt.command_name == "form.repeat":
+                    _record_turns(
+                        db,
+                        session_id=vs.id,
+                        command_id=open_cmd.id,
+                        stt_provider=payload.stt_provider,
+                        stt_confidence=payload.stt_confidence,
+                        audio_ms=payload.audio_ms,
+                    )
+                    cmd_def = COMMANDS_BY_NAME.get(open_cmd.command_name or "")
+                    field = cmd_def.target_field if cmd_def else None
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        command_id=open_cmd.id,
+                        state="awaiting_input",
+                        recognized_text=payload.recognized_text,
+                        matched_command="form.repeat",
+                        target_field=field,
+                        assistant_message=FIELD_PROMPTS.get(
+                            field or "", "Please repeat your value."
+                        ),
+                    )
+                open_cmd.status = "cancelled"
+                _record_turns(
+                    db,
+                    session_id=vs.id,
+                    command_id=open_cmd.id,
+                    stt_provider=payload.stt_provider,
+                    stt_confidence=payload.stt_confidence,
+                    audio_ms=payload.audio_ms,
+                )
+                return VoiceTurnResponse(
+                    session_id=vs.id,
+                    command_id=open_cmd.id,
+                    state="idle",
+                    recognized_text=payload.recognized_text,
+                    matched_command=matched_interrupt.command_name,
+                    assistant_message="Current voice entry cancelled.",
+                    ui_action="stop_listening"
+                    if matched_interrupt.command_name == "voice.stop_listening"
+                    else "cancelled",
+                )
+
+            cmd_def = COMMANDS_BY_NAME.get(open_cmd.command_name or "")
+            target_field = cmd_def.target_field if cmd_def else None
+            if not target_field:
+                open_cmd.status = "failed"
+                open_cmd.error_code = "INVALID_STATE"
+                return VoiceTurnResponse(
+                    session_id=vs.id,
+                    command_id=open_cmd.id,
+                    state="error",
+                    recognized_text=payload.recognized_text,
+                    assistant_message="No target field is active.",
+                    error_code="INVALID_STATE",
+                )
+
+            parsed_val, err_msg = validate_field_value(target_field, payload.recognized_text, db)
+            if err_msg is not None:
+                _record_turns(
+                    db,
+                    session_id=vs.id,
+                    command_id=open_cmd.id,
+                    stt_provider=payload.stt_provider,
+                    stt_confidence=payload.stt_confidence,
+                    audio_ms=payload.audio_ms,
+                )
+                return VoiceTurnResponse(
+                    session_id=vs.id,
+                    command_id=open_cmd.id,
+                    state="awaiting_input",
+                    recognized_text=payload.recognized_text,
+                    target_field=target_field,
+                    assistant_message=err_msg,
+                    error_code="INVALID_FIELD_VALUE",
+                )
+
+            open_cmd.status = "executed"
+            open_cmd.executed_at = now_ts
+            _record_turns(
+                db,
+                session_id=vs.id,
+                command_id=open_cmd.id,
+                stt_provider=payload.stt_provider,
+                stt_confidence=payload.stt_confidence,
+                audio_ms=payload.audio_ms,
+            )
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=open_cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=open_cmd.command_name,
+                target_field=target_field,
+                field_update=FieldUpdateInstruction(field=target_field, value=parsed_val),
+                assistant_message=f"{target_field.replace('_', ' ').title()} entered as {parsed_val}.",
+                ui_action="set_field",
+            )
+
+        # 3. Idle state -> match against fixed command catalogue
+        matched, err_code = match_fixed_command(payload.recognized_text)
+        if matched is None:
+            _record_turns(
+                db,
+                session_id=vs.id,
+                command_id=None,
+                stt_provider=payload.stt_provider,
+                stt_confidence=payload.stt_confidence,
+                audio_ms=payload.audio_ms,
+            )
+            msg = (
+                "Multiple commands matched. Please repeat more clearly."
+                if err_code == "AMBIGUOUS_COMMAND"
+                else "Command not recognized. Say 'Help' to see supported English commands."
+            )
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                state="error",
+                recognized_text=payload.recognized_text,
+                assistant_message=msg,
+                error_code=err_code,
+            )
+
+        # Guard: if an unconfirmed command is somehow marked consequential, require confirmation
+        expires_at = now_ts + timedelta(seconds=COMMAND_TTL_SECONDS)
+
+        # A. Navigation
+        if matched.group == "navigation":
+            cmd = VoiceCommand(
+                session_id=vs.id,
+                command_name=matched.command_name,
+                status="executed",
+                executed_at=now_ts,
+                expires_at=expires_at,
+            )
+            db.add(cmd)
+            db.flush()
+            _record_turns(
+                db,
+                session_id=vs.id,
+                command_id=cmd.id,
+                stt_provider=payload.stt_provider,
+                stt_confidence=payload.stt_confidence,
+                audio_ms=payload.audio_ms,
+            )
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                assistant_message=f"{matched.description} opened.",
+                ui_action="navigate",
+                navigate_to=matched.route,
+            )
+
+        # B. Class selection (1-10)
+        if matched.group == "class" and matched.class_sort_order is not None:
+            cls = db.scalar(
+                select(SchoolClass).where(SchoolClass.sort_order == matched.class_sort_order)
+            )
+            if cls is None:
+                return VoiceTurnResponse(
+                    session_id=vs.id,
+                    state="error",
+                    recognized_text=payload.recognized_text,
+                    assistant_message="Selected class was not found.",
+                    error_code="NOT_FOUND",
+                )
+            cmd = VoiceCommand(
+                session_id=vs.id,
+                command_name=matched.command_name,
+                status="executed",
+                executed_at=now_ts,
+                expires_at=expires_at,
+            )
+            db.add(cmd)
+            db.flush()
+            _record_turns(
+                db,
+                session_id=vs.id,
+                command_id=cmd.id,
+                stt_provider=payload.stt_provider,
+                stt_confidence=payload.stt_confidence,
+                audio_ms=payload.audio_ms,
+            )
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                field_update=FieldUpdateInstruction(field="class_id", value=cls.id),
+                assistant_message=f"Selected {cls.class_name}.",
+                ui_action="set_field",
+            )
+
+        # C. Field-entry commands -> move to awaiting_input
+        if matched.target_field is not None:
+            cmd = VoiceCommand(
+                session_id=vs.id,
+                command_name=matched.command_name,
+                status="collecting",
+                expires_at=expires_at,
+            )
+            db.add(cmd)
+            db.flush()
+            _record_turns(
+                db,
+                session_id=vs.id,
+                command_id=cmd.id,
+                stt_provider=payload.stt_provider,
+                stt_confidence=payload.stt_confidence,
+                audio_ms=payload.audio_ms,
+            )
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="awaiting_input",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                target_field=matched.target_field,
+                assistant_message=FIELD_PROMPTS[matched.target_field],
+                ui_action="focus_field",
+            )
+
+        # D. Consequential commands requiring explicit confirmation
+        if matched.command_name in CONSEQUENTIAL_COMMANDS or matched.requires_confirmation:
+            if matched.command_name == "admission.submit":
+                try:
+                    _build_admission_request(payload.form_state)
+                except DomainError as exc:
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        state="error",
+                        recognized_text=payload.recognized_text,
+                        matched_command=matched.command_name,
+                        assistant_message=exc.message,
+                        error_code=exc.code,
+                    )
+                action_hash = compute_action_hash(
+                    "admission.submit", payload.form_state.model_dump()
+                )
+                summary = (
+                    f"Submit admission for {payload.form_state.full_name.strip()} "
+                    f"(Father: {payload.form_state.father_name.strip()})"
+                )
+            else:
+                action_hash = compute_action_hash(matched.command_name, {"action": "clear_form"})
+                summary = "Clear all fields on the admission form?"
+
+            cmd = VoiceCommand(
+                session_id=vs.id,
+                command_name=matched.command_name,
+                status="awaiting_confirmation",
+                action_hash=action_hash,
+                expires_at=expires_at,
+            )
+            db.add(cmd)
+            db.flush()
+            _record_turns(
+                db,
+                session_id=vs.id,
+                command_id=cmd.id,
+                stt_provider=payload.stt_provider,
+                stt_confidence=payload.stt_confidence,
+                audio_ms=payload.audio_ms,
+            )
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="awaiting_confirmation",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                assistant_message=f"{summary} Say Confirm or Cancel.",
+                pending_confirmation=PendingConfirmationInfo(
+                    command_id=cmd.id,
+                    command_name=matched.command_name,
+                    action_hash=action_hash,
+                    summary=summary,
+                ),
+            )
+
+        # E. Non-consequential admission / form / general controls
+        if matched.command_name == "admission.confirm":
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                state="error",
+                recognized_text=payload.recognized_text,
+                assistant_message="There is no pending admission waiting for confirmation.",
+                error_code="NO_PENDING_CONFIRMATION",
+            )
+
+        cmd = VoiceCommand(
+            session_id=vs.id,
+            command_name=matched.command_name,
+            status="executed",
+            executed_at=now_ts,
+            expires_at=expires_at,
+        )
+        db.add(cmd)
+        db.flush()
+        _record_turns(
+            db,
+            session_id=vs.id,
+            command_id=cmd.id,
+            stt_provider=payload.stt_provider,
+            stt_confidence=payload.stt_confidence,
+            audio_ms=payload.audio_ms,
+        )
+
+        if matched.command_name == "admission.start_new":
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                assistant_message="New admission form started. Say the field you want to fill.",
+                ui_action="start_new_admission",
+                navigate_to="/students/new",
+            )
+        if matched.command_name == "admission.enable_fee_invoice":
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                field_update=FieldUpdateInstruction(field="generate_admission_invoice", value=True),
+                assistant_message="Admission fee invoice generation enabled.",
+                ui_action="set_field",
+            )
+        if matched.command_name == "admission.disable_fee_invoice":
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                field_update=FieldUpdateInstruction(
+                    field="generate_admission_invoice", value=False
+                ),
+                assistant_message="Admission fee invoice generation disabled.",
+                ui_action="set_field",
+            )
+        if matched.command_name in ("admission.review_form", "form.read_current"):
+            f = payload.form_state
+            summary_txt = (
+                f"Student: {f.full_name or 'empty'}, Father: {f.father_name or 'empty'}, "
+                f"Contact: {f.contact_number or 'empty'}, Monthly Fee: {f.monthly_fee or '0'}, "
+                f"Admission Fee: {f.admission_fee or '0'}, Invoice: {'enabled' if f.generate_admission_invoice else 'disabled'}."
+            )
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                assistant_message=summary_txt,
+                ui_action="review_form",
+            )
+        if matched.command_name in ("form.next_field", "form.previous_field"):
+            cur = payload.active_field or ADMISSION_FIELD_ORDER[0]
+            idx = ADMISSION_FIELD_ORDER.index(cur) if cur in ADMISSION_FIELD_ORDER else 0
+            step = 1 if matched.command_name == "form.next_field" else -1
+            next_field = ADMISSION_FIELD_ORDER[(idx + step) % len(ADMISSION_FIELD_ORDER)]
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                target_field=next_field,
+                assistant_message=f"Focused {next_field.replace('_', ' ')}.",
+                ui_action="focus_field",
+            )
+        if matched.command_name == "form.correct_current_field":
+            cur = payload.active_field or "full_name"
+            if cur not in FIELD_PROMPTS:
+                cur = "full_name"
+            # Switch command to collecting for the active field
+            cmd.status = "collecting"
+            cmd.executed_at = None
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="awaiting_input",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                target_field=cur,
+                assistant_message=FIELD_PROMPTS[cur],
+                ui_action="focus_field",
+            )
+        if matched.command_name == "form.clear_current_field":
+            cur = payload.active_field or "full_name"
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                field_update=FieldUpdateInstruction(field=cur, value=""),
+                assistant_message=f"Cleared {cur.replace('_', ' ')}.",
+                ui_action="clear_field",
+            )
+        if matched.command_name == "form.repeat":
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                assistant_message=payload.last_prompt or "Ready for a voice command.",
+                ui_action="repeat",
+            )
+        if matched.command_name == "voice.help":
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                assistant_message=(
+                    "Say navigation commands like 'Open Student Admission Page', "
+                    "field commands like 'Enter Student Name', 'Select Class Five', "
+                    "'Review Admission Form', or 'Submit Admission'."
+                ),
+                ui_action="help",
+            )
+
+        return VoiceTurnResponse(
+            session_id=vs.id,
+            command_id=cmd.id,
+            state="idle",
+            recognized_text=payload.recognized_text,
+            matched_command=matched.command_name,
+            assistant_message=matched.description,
+            ui_action=matched.command_name,
+        )
+
+
+def confirm_voice_command(
+    command_id: int,
+    payload: VoiceConfirmRequest,
+    actor: Actor,
+    session: Session | None = None,
+) -> VoiceConfirmResponse:
+    with unit_of_work(session) as db:
+        cmd = db.scalar(select(VoiceCommand).where(VoiceCommand.id == command_id).with_for_update())
+        if cmd is None:
+            raise NotFoundError(f"Voice command {command_id} not found.")
+        if cmd.status != "awaiting_confirmation":
+            raise ConflictError(
+                code="INVALID_STATUS_TRANSITION",
+                message=f"Voice command is not awaiting confirmation (status: '{cmd.status}').",
+            )
+        if cmd.expires_at <= clock.now():
+            cmd.status = "expired"
+            raise DomainError(
+                code="CONFIRMATION_EXPIRED",
+                message="Pending confirmation has expired. Please request the action again.",
+            )
+        if cmd.action_hash != payload.action_hash:
+            raise ConflictError(
+                code="STALE_CONFIRMATION",
+                message="Confirmation hash does not match the pending action.",
+            )
+        if cmd.command_name == "admission.submit" and payload.form_state is not None:
+            recomputed = compute_action_hash("admission.submit", payload.form_state.model_dump())
+            if recomputed != cmd.action_hash:
+                cmd.status = "expired"
+                raise ConflictError(
+                    code="STALE_CONFIRMATION",
+                    message="Form values changed after confirmation was requested.",
+                )
+        return _execute_confirmed_command(
+            db,
+            cmd,
+            method=payload.confirmation_method,
+            action_hash=payload.action_hash,
+            form_state=payload.form_state,
+            actor=actor,
+        )
+
+
+def cancel_voice_command(command_id: int, session: Session | None = None) -> VoiceCancelResponse:
+    with unit_of_work(session) as db:
+        cmd = db.scalar(select(VoiceCommand).where(VoiceCommand.id == command_id).with_for_update())
+        if cmd is None:
+            raise NotFoundError(f"Voice command {command_id} not found.")
+        if cmd.status in ("collecting", "awaiting_confirmation"):
+            cmd.status = "cancelled"
+        return VoiceCancelResponse(
+            command_id=cmd.id,
+            state="idle",
+            assistant_message="Voice command cancelled. No changes were made.",
+        )
+
+
+def close_voice_session(
+    session_id: uuid.UUID, session: Session | None = None
+) -> VoiceSessionCloseResponse:
+    with unit_of_work(session) as db:
+        vs = db.get(VoiceSession, session_id)
+        if vs is None:
+            raise NotFoundError(f"Voice session {session_id} not found.")
+        vs.status = "closed"
+        vs.ended_at = clock.now()
+        open_cmds = list(
+            db.scalars(
+                select(VoiceCommand).where(
+                    VoiceCommand.session_id == vs.id,
+                    VoiceCommand.status.in_(("collecting", "awaiting_confirmation")),
+                )
+            ).all()
+        )
+        for cmd in open_cmds:
+            cmd.status = "cancelled"
+        return VoiceSessionCloseResponse(session_id=vs.id, status=vs.status)

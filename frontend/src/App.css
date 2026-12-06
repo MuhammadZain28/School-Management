@@ -1,0 +1,122 @@
+.app-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.app-nav-link:hover {
+  background: var(--color-bg-muted);
+  color: var(--color-text-main);
+}
+
+.app-nav-link.active {
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
+.report-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.report-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.report-field input,
+.report-field select {
+  min-height: 2.5rem;
+  border: 1px solid var(--color-border-input);
+  border-radius: 0.5rem;
+  background: var(--color-bg-card);
+  color: var(--color-text-main);
+  padding: 0.5rem 0.65rem;
+}
+
+.report-field input:focus,
+.report-field select:focus {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}
+
+.metric-card {
+  min-height: 8.25rem;
+  border: 1px solid var(--color-border-color);
+  border-radius: 0.75rem;
+  background: var(--color-bg-card);
+  box-shadow: var(--shadow-sm);
+  padding: 1.25rem;
+}
+
+.print-report {
+  background: white;
+  color: #18182b;
+}
+
+@media (max-width: 900px) {
+  aside {
+    width: 4.75rem;
+  }
+
+  aside nav a {
+    justify-content: center;
+    font-size: 0;
+  }
+
+  aside nav a svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .ps-60 {
+    padding-inline-start: 4.75rem;
+  }
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  body {
+    background: white !important;
+  }
+
+  .no-print,
+  aside,
+  header {
+    display: none !important;
+  }
+
+  .ps-60 {
+    padding-inline-start: 0 !important;
+  }
+
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  .print-report {
+    box-shadow: none;
+  }
+
+  .table-container {
+    max-height: none;
+    overflow: visible;
+  }
+}
