@@ -5,8 +5,9 @@ import { MoneyText } from "../../components/MoneyText";
 import { formatDate, formatDateTime } from "../../lib/format";
 import type { Schemas } from "../../lib/api";
 import { useDashboardQuery } from "./api";
-import { DotIcon } from "lucide-react";
-
+import { BriefcaseBusiness, DotIcon, GraduationCap, User } from "lucide-react";
+import PieChartCard from "../../components/PieCharts";
+import { AnalyticsPieChart } from "../../components/AnalyticsPieChart";
 export function DashboardPage() {
   const dashboard = useDashboardQuery();
 
@@ -41,6 +42,32 @@ export function DashboardPage() {
     { key: "date", header: "Paid", render: (row) => formatDateTime(row.payment_date) },
   ];
 
+  const student_attendence = [
+    {
+      name: "Present",
+      value: 300,
+      fill: "var(--bg-card)"
+    },
+    {
+      name: "Absent",
+      value: 50,
+      fill: "transparent"
+    }
+  ]
+
+    const teacher_attendence = [
+    {
+      name: "Present",
+      value: 12,
+      fill: "var(--bg-card)"
+    },
+    {
+      name: "Absent",
+      value: 2,
+      fill: "transparent"
+    }
+  ]
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -49,35 +76,55 @@ export function DashboardPage() {
           <DotIcon />{data.current_academic_year?.year_name ?? "No current year"}
         </p>
       </div>
-      <section className="grid grid-cols-3 gap-4">
-      <div className="kpi-grid" aria-label="Dashboard summary">
-        <MetricCard primary={true} label="Active Students" value={String(data.total_active_students)} />
-        <MetricCard label="Active Teachers" value={String(data.total_active_teachers)} />
+      <section className="grid grid-cols-2 gap-4">
+      <div className="grid" aria-label="Dashboard summary">
+        {/* <MetricCard primary={true}
+          label="Active Students"
+          value={String(data.total_active_students)}
+          detail="Current no. of Students"
+          Icon={<GraduationCap />}
+        />
         <MetricCard
-          label="Collected This Month"
+          label="Active Teachers"
+          value={String(data.total_active_teachers)}
+          detail="Current no. of Teachers"
+          Icon={<BriefcaseBusiness />}
+        /> */}
+        <MetricCard
+          primary
+          label="Collected Fee"
           value={<MoneyText value={data.fees_collected_this_month} />}
+          detail="Fee Collected this Month"
+          Icon={<>Rs.</>}
         />
-        <MetricCard
-          label="Outstanding"
+        {/* <MetricCard
+          label="Outstanding Fee"
           value={<MoneyText value={data.outstanding_invoices_total} />}
-          detail={`${data.outstanding_invoices_count} invoice(s)`}
-        />
+          detail={`${data.outstanding_invoices_count} invoices`}
+        /> */}
       </div>
-      <div className="col-span-2 flex flex-col gap-2">
-        <MetricCard
+      <div className="flex flex-col gap-4">
+        {/* <MetricCard
           label="Collected Today"
           value={<MoneyText value={data.fees_collected_today} />}
-        />
-        <MetricCard
-          label="Student Attendance Today"
-          value={`${data.today_student_attendance.present}/${data.today_student_attendance.total_marked}`}
-          detail="present / marked"
-        />
-        <MetricCard
-          label="Teacher Attendance Today"
-          value={`${data.today_teacher_attendance.present}/${data.today_teacher_attendance.total_marked}`}
-          detail="present / marked"
-        />
+          detail="Amount of the Fee Collected Today"
+        /> */}
+        <div className="grid grid-cols-2 gap-4 min-h-94">
+          <PieChartCard
+            // data={student_attendence}
+            label="Student Attendance Today"
+            present={data.today_teacher_attendance.present}
+            totalMarked={data.today_teacher_attendance.total_marked}
+            detail="present / marked"
+          />
+          <PieChartCard
+            // data={teacher_attendence}
+            label="Teacher Attendance Today"
+            present={data.today_teacher_attendance.present}
+            totalMarked={data.today_teacher_attendance.total_marked}
+            detail="present / marked"
+          />
+        </div>
       </div>
       </section>
       <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
@@ -103,8 +150,8 @@ export function DashboardPage() {
           <h3 className="text-sm font-bold">Students by Class</h3>
           <div className="mt-4 space-y-3">
             {data.students_by_class.map((item: Schemas["ClassStudentCount"]) => (
-              <div key={item.class_id} className="flex items-center justify-between text-sm">
-                <span className="text-text-secondary">{item.class_name}</span>
+              <div key={item.class_id} className="flex items-center justify-between text-sm kpi-card-primary rounded-full px-2 py-1">
+                <span className="text-text-inverse">{item.class_name}</span>
                 <span className="font-bold">{item.student_count}</span>
               </div>
             ))}
@@ -144,15 +191,20 @@ function MetricCard({
   value,
   detail,
   primary = false,
+  Icon
 }: {
   label: string;
   value: ReactNode;
   detail?: string;
-  primary?: Boolean
+  primary?: Boolean;
+  Icon?: ReactNode
 }) {
   return (
     <div className={`kpi-card ${primary ? `kpi-card-primary` : ``}`}>
-      <p className="kpi-label">{label}</p>
+      <div className="flex justify-between items-center">
+        <p className="kpi-label">{label}</p>
+        <div className="kpi-icon">{Icon}</div>
+      </div>
       <div className="kpi-val">{value}</div>
       {detail && <p className="kpi-detail">{detail}</p>}
     </div>

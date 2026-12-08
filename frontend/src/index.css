@@ -463,9 +463,7 @@ h6 {
 }
 
 p {
-  margin: 0 0 1rem;
   font-size: 0.875rem;
-  line-height: 1.75;
 }
 
 p:last-child {
@@ -649,6 +647,10 @@ li {
   line-height: 1.2;
 }
 
+.kpi-detail {
+  font-size: x-small;
+}
+
 .kpi-val.negative {
   color: var(--color-danger);
 }
@@ -659,11 +661,13 @@ li {
 
 .kpi-icon {
   flex-shrink: 0;
-  border-radius: var(--radius-md);
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.125rem;
+  padding: 0.25rem;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
