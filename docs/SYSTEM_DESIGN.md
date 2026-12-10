@@ -12,7 +12,7 @@
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Users       | One local administrator account; no roles or multi-user account management                                                          |
 | Data volume | ≤ 3,000 students, ≤ 60 teachers, ~10 years of history. Tiny for PostgreSQL; no caching, queues or read replicas needed                |
-| Classes     | 1–10, no sections                                                                                                                     |
+| Classes     | PlayGroup, Nursery, Prep, and Classes 1–10 by default; administrator-managed names and order; no sections                            |
 | Currency    | Single currency (Rs.), 2 decimal places                                                                                               |
 | Payments    | Full payment only; one payment per invoice                                                                                            |
 | Deployment  | Local PC or restricted school LAN. Never exposed to the public internet in v1                                                         |
@@ -369,7 +369,7 @@ Notes:
 
 - Invoice creation inserts a draft header and its items (and exclusions) in one transaction. Drafts may be reviewed and edited; issuing validates and snapshots the total. After issue, nothing about the invoice can change except its status (`issued → paid | cancelled`).
 - Trigger errors surface to the API as `INVOICE_IMMUTABLE` / `INVALID_STATUS_TRANSITION` through the error map.
-- A seeded migration (or `seed.py`) inserts the 10 classes, fee types, sequences and default settings. It is idempotent.
+- Seed migrations insert PlayGroup, Nursery, Prep, Classes 1–10, fee types, sequences, and default settings. Migration 0006 adds class default fees and supports additional ordered classes.
 
 ### 5.4 Default `app_settings` keys
 
@@ -453,8 +453,10 @@ Monthly fee 2,000 + Paper money 500 + Books 1,050 = Rs. 3,550
 2. Allocate `admission_no`.
 3. Insert `students` (status `active`).
 4. Insert `student_enrollments` for the current year with `class_id`, `monthly_fee`, `admission_fee`.
-5. If the administrator enabled admission-fee invoicing and `admission_fee > 0`, create an `admission` invoice (single line, fee type `ADMISSION`) and issue it with an allocated invoice number. If disabled or the fee is zero, do not create an invoice.
+5. If the administrator selected an admission fee or books, create one `admission` invoice with the applicable `ADMISSION` and book/package lines, then issue it with an allocated invoice number. If no positive charge remains, do not create an invoice.
 6. Return `{student, enrollment, invoice | null}`; when an invoice exists, the UI offers "Print fee slip" and "Collect now".
+
+The selected class's monthly and admission fee defaults prefill editable form values for this new enrollment. Later changes to class defaults do not alter existing enrollments or invoices. Book/package selections use the current academic year's active options and the normal invoice calculator.
 
 Payment happens through the normal fee collection flow.
 
@@ -487,7 +489,7 @@ Payment happens through the normal fee collection flow.
 
 ```
 active ──▶ left        (enrollment → left; no more monthly invoices; old invoices stay payable)
-active ──▶ graduated   (typically via Class 10 promotion; enrollment → completed)
+active ──▶ graduated   (typically via promotion from the highest configured class; enrollment → completed)
 left   ──▶ active      (reinstate; reuses the current-year enrollment or creates one with class + fees)
 graduated: terminal
 ```
@@ -495,7 +497,7 @@ graduated: terminal
 ### 6.7 Promotion (academic year rollover)
 
 1. Admin creates the next academic year and (optionally) copies book packages: `POST /book-packages/copy {from_year_id, to_year_id, price_adjustment?}`.
-2. `GET /academic-years/{target}/promotion/preview?from={source}` returns every `active` enrollment of the source year with a proposed action: `promote` to `sort_order + 1`; Class 10 → `graduate`.
+2. `GET /academic-years/{target}/promotion/preview?from={source}` returns every `active` enrollment of the source year with a proposed action: promote to the next configured class with a higher sort order; students in the highest configured sort order are proposed to graduate.
 3. Admin overrides per student: `promote`, `repeat` (same class), `left`, `graduate`; may edit the new monthly fee (default = previous fee).
 4. `POST /academic-years/{target}/promotion/commit` (advisory lock, one transaction):
    - Old enrollment → `promoted` | `left` | `completed`.
@@ -526,7 +528,7 @@ Base path `/api/v1`. JSON only. Dates `YYYY-MM-DD`, timestamps ISO-8601 UTC, mon
 | --- | --- |
 | Voice | `POST /voice/turn` (audio turn), `POST /voice/commands/{id}/confirm` (action hash + explicit method), `POST /voice/commands/{id}/cancel`, `POST /voice/sessions/{id}/close`, `GET/PUT /settings/voice` |
 | System | `GET /health` (app version, schema revision), `POST /system/backup`, `GET/PUT /settings`, `GET/PUT /settings/number-sequences` |
-| Classes & years | `GET /classes`, `PATCH /classes/{id}`, `GET/POST /academic-years`, `PATCH /academic-years/{id}`, `POST /academic-years/{id}/set-current`, promotion preview and commit endpoints |
+| Classes & years | `GET/POST /classes`, `PATCH /classes/{id}`, `GET/POST /academic-years`, `PATCH /academic-years/{id}`, `POST /academic-years/{id}/set-current`, promotion preview and commit endpoints |
 | Books | `GET/POST /books`, `PATCH /books/{id}`, `GET/POST /book-packages`, `PATCH /book-packages/{id}`, `PUT /book-packages/{id}/items`, `POST /book-packages/copy`, `GET /classes/{id}/book-options?academic_year_id=` |
 | Students | `POST /students/admissions`, `GET /students?q=&class_id=&status=`, `GET/PATCH /students/{id}`, `POST /students/{id}/status`, `GET /students/{id}/enrollments`, `PATCH /enrollments/{id}`, `GET /students/{id}/invoices`, `GET /students/{id}/attendance` |
 | Teachers | `GET/POST /teachers`, `GET/PATCH /teachers/{id}`, `POST /teachers/{id}/status`, `GET /teachers/{id}/attendance` |
@@ -587,9 +589,10 @@ src/
 | Screen         | Notes                                                                                                                                                                 |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Dashboard      | Cards (students, active, teachers, today's attendance, collection, outstanding), class distribution, monthly collection chart, admissions, book sales                 |
-| Students       | Search-as-you-type list; Admission form (with live "admission invoice" section); Profile tabs: Overview · Enrollments · Invoices · Attendance                         |
+| Students       | Search-as-you-type list; Admission form with class fee defaults, optional admission-fee invoicing and package/individual book purchases; Profile tabs: Overview · Enrollments · Invoices · Attendance |
 | Fees           | **Invoice builder**, **Collect payment** (search by invoice no, admission no or name), invoices list with status filters, monthly generation dialog, outstanding list |
 | Books          | Books by class; Packages by class and year (price, member books, copy to next year)                                                                                   |
+| Classes        | Ordered class list; create/edit class name, active status, monthly/admission fee defaults, and promotion order                                                           |
 | Teachers       | List, form, profile with attendance history                                                                                                                           |
 | Attendance     | Students (pick class + date, "mark all present", toggle exceptions, save); Teachers (same)                                                                            |
 | Academic years | Years list, set current, promotion wizard (preview → adjust → commit → set current)                                                                                   |
@@ -744,7 +747,7 @@ The command registry shall implement the commands and behavior listed in `REQUIR
 | Field control | "Next Field", "Previous Field", "Clear Current Field", "Correct Current Field" | Move focus or edit the selected field only |
 | Form lifecycle | "Save Admission Draft", "Submit Admission", "Confirm Admission", "Cancel Admission", "Clear Admission Form" | Save if drafts are supported; require explicit confirmation for submission and full-form clearing; cancellation has no write |
 | General controls | "Repeat That", "Read Current Form", "Stop Listening", "Cancel Current Task", "Help" | Perform only the matching fixed control action |
-| Class selection | "Select Class One" through "Select Class Ten" | Select only a class from 1 through 10 |
+| Class selection | "Select PlayGroup", "Select Nursery", "Select Prep", and "Select Class One" through "Select Class Ten" | Select only the matching seeded class; custom class names are not inferred |
 
 Equivalent phrases may be added as aliases only when they map unambiguously to the same registered action. Voice must not clear form data merely by navigating or starting a navigation command. New-form start is explicit.
 

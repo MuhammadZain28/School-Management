@@ -2,13 +2,29 @@ import { useEffect, useState } from "react";
 import { Plus, Search, X } from "lucide-react";
 import { DataTable, type ColumnDef } from "../../components/DataTable";
 import { EmptyState } from "../../components/EmptyState";
+import { MoneyInput } from "../../components/MoneyInput";
 import { StatusBadge } from "../../components/StatusBadge";
 import { useToast } from "../../components/ToastProvider";
-import { ErrorState, FormField, inputClass, LoadingState, PageHeading, Pagination } from "../../components/CrudUI";
+import {
+  ErrorState,
+  FormField,
+  FormSection,
+  inputClass,
+  LoadingState,
+  PageHeading,
+  Pagination,
+} from "../../components/CrudUI";
 import { getFriendlyErrorMessage } from "../../lib/errors";
-import { formatDate, formatMoney } from "../../lib/format";
+import { formatDate, formatMoney, todayIsoDate } from "../../lib/format";
 import type { Schemas } from "../../lib/api";
-import { useCreateTeacherMutation, useTeachersQuery, useUpdateTeacherMutation, useUpdateTeacherStatusMutation, useTeacherQuery } from "./api";
+import {
+  useCreateTeacherMutation,
+  useTeacherAttendanceHistoryQuery,
+  useTeachersQuery,
+  useUpdateTeacherMutation,
+  useUpdateTeacherStatusMutation,
+  useTeacherQuery,
+} from "./api";
 
 const pageSize = 25;
 
@@ -68,29 +84,35 @@ function TeacherForm({
   onCancel: () => void;
   onSubmit: (payload: Schemas["TeacherCreate"]) => Promise<void>;
 }) {
-  const [fields, setFields] = useState({ full_name: "", phone: "", email: "", address: "", salary: "0.00", joining_date: "" });
+  const [fields, setFields] = useState({ full_name: "", phone: "", email: "", address: "", salary: "0.00", joining_date: todayIsoDate() });
   const set = (key: keyof typeof fields, value: string) => setFields((current) => ({ ...current, [key]: value }));
   return (
-    <form className="card space-y-4 p-5" onSubmit={(event) => {
+    <form onSubmit={(event) => {
       event.preventDefault();
       void onSubmit({ full_name: fields.full_name.trim(), phone: fields.phone || null, email: fields.email || null, address: fields.address || null, salary: fields.salary, joining_date: fields.joining_date || null });
     }}>
-      <div className="flex items-center justify-between"><div><h2 className="text-lg font-bold">Add teacher</h2><p className="text-xs text-text-muted">Teacher number is assigned automatically.</p></div><button type="button" className="btn btn-ghost p-2" onClick={onCancel} aria-label="Close form"><X className="h-4 w-4" /></button></div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <FormField label="Full name"><input className={inputClass} required maxLength={150} value={fields.full_name} onChange={(e) => set("full_name", e.target.value)} /></FormField>
-        <FormField label="Phone"><input className={inputClass} value={fields.phone} onChange={(e) => set("phone", e.target.value)} /></FormField>
-        <FormField label="Email"><input className={inputClass} type="email" value={fields.email} onChange={(e) => set("email", e.target.value)} /></FormField>
-        <FormField label="Salary (Rs.)"><input className={inputClass} required inputMode="decimal" value={fields.salary} onChange={(e) => set("salary", e.target.value)} /></FormField>
-        <FormField label="Joining date"><input className={inputClass} type="date" value={fields.joining_date} onChange={(e) => set("joining_date", e.target.value)} /></FormField>
-        <FormField label="Address"><input className={inputClass} value={fields.address} onChange={(e) => set("address", e.target.value)} /></FormField>
-      </div>
-      <div className="flex justify-end gap-2"><button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={onCancel}>Cancel</button><button type="submit" className="btn btn-primary px-4 py-2 text-sm" disabled={pending}>{pending ? "Saving..." : "Save teacher"}</button></div>
+      <FormSection
+        title="Add teacher"
+        description="Teacher number is assigned automatically."
+        actions={<button type="button" className="btn btn-ghost p-2" onClick={onCancel} aria-label="Close form"><X className="h-4 w-4" /></button>}
+      >
+        <div className="grid grid-cols-3 gap-3">
+          <FormField label="Full name" required><input className={inputClass} required maxLength={150} pattern=".*\S.*" title="Enter at least one non-space character." value={fields.full_name} onChange={(e) => set("full_name", e.target.value)} /></FormField>
+          <FormField label="Phone"><input className={inputClass} type="tel" inputMode="tel" maxLength={30} value={fields.phone} onChange={(e) => set("phone", e.target.value)} /></FormField>
+          <FormField label="Email"><input className={inputClass} type="email" maxLength={150} value={fields.email} onChange={(e) => set("email", e.target.value)} /></FormField>
+          <FormField label="Salary (Rs.)" required><MoneyInput required value={fields.salary} onChange={(val) => set("salary", val)} /></FormField>
+          <FormField label="Joining date"><input className={inputClass} type="date" value={fields.joining_date} onChange={(e) => set("joining_date", e.target.value)} /></FormField>
+          <FormField label="Address"><input className={inputClass} value={fields.address} onChange={(e) => set("address", e.target.value)} /></FormField>
+        </div>
+        <div className="flex justify-end gap-2"><button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={onCancel}>Cancel</button><button type="submit" className="btn btn-primary px-4 py-2 text-sm" disabled={pending}>{pending ? "Saving..." : "Save teacher"}</button></div>
+      </FormSection>
     </form>
   );
 }
 
 function TeacherEditor({ id, onClose, onSaved }: { id: number; onClose: () => void; onSaved: () => void }) {
   const teacher = useTeacherQuery(id);
+  const attendanceHistory = useTeacherAttendanceHistoryQuery(id);
   const update = useUpdateTeacherMutation(id);
   const updateStatus = useUpdateTeacherStatusMutation(id);
   const toast = useToast();
@@ -103,27 +125,63 @@ function TeacherEditor({ id, onClose, onSaved }: { id: number; onClose: () => vo
   if (teacher.isError || !teacher.data) return <ErrorState label="Unable to load teacher details. Close the editor and try again." />;
   const set = (key: keyof typeof fields, value: string) => setFields((current) => ({ ...current, [key]: value }));
   return (
-    <form className="card space-y-4 p-5" onSubmit={async (event) => {
-      event.preventDefault();
-      try {
-        await update.mutateAsync({ full_name: fields.full_name.trim(), phone: fields.phone || null, email: fields.email || null, address: fields.address || null, salary: fields.salary, joining_date: fields.joining_date || null });
-        if (fields.status !== teacher.data.status) await updateStatus.mutateAsync({ status: fields.status });
-        onSaved();
-      } catch (error) {
-        toast.pushToast("error", getFriendlyErrorMessage(error));
-      }
-    }}>
-      <div className="flex items-center justify-between"><div><h2 className="text-lg font-bold">Edit {teacher.data.teacher_no}</h2><p className="text-xs text-text-muted">Employment status changes are recorded by the backend.</p></div><button type="button" className="btn btn-ghost p-2" onClick={onClose} aria-label="Close editor"><X className="h-4 w-4" /></button></div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <FormField label="Full name"><input className={inputClass} required value={fields.full_name} onChange={(e) => set("full_name", e.target.value)} /></FormField>
-        <FormField label="Phone"><input className={inputClass} value={fields.phone} onChange={(e) => set("phone", e.target.value)} /></FormField>
-        <FormField label="Email"><input className={inputClass} type="email" value={fields.email} onChange={(e) => set("email", e.target.value)} /></FormField>
-        <FormField label="Salary (Rs.)"><input className={inputClass} required inputMode="decimal" value={fields.salary} onChange={(e) => set("salary", e.target.value)} /></FormField>
-        <FormField label="Joining date"><input className={inputClass} type="date" value={fields.joining_date} onChange={(e) => set("joining_date", e.target.value)} /></FormField>
-        <FormField label="Employment status"><select className={inputClass} value={fields.status} onChange={(e) => set("status", e.target.value)}><option value="active">Active</option><option value="inactive">Inactive</option><option value="resigned">Resigned</option></select></FormField>
-        <FormField label="Address" className="sm:col-span-2 lg:col-span-3"><textarea className={`${inputClass} h-20 py-2`} value={fields.address} onChange={(e) => set("address", e.target.value)} /></FormField>
-      </div>
-      <div className="flex justify-end gap-2"><button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={onClose}>Cancel</button><button type="submit" className="btn btn-primary px-4 py-2 text-sm" disabled={update.isPending || updateStatus.isPending}>{update.isPending || updateStatus.isPending ? "Saving..." : "Save changes"}</button></div>
-    </form>
+    <div className="space-y-4">
+      <form onSubmit={async (event) => {
+        event.preventDefault();
+        try {
+          await update.mutateAsync({ full_name: fields.full_name.trim(), phone: fields.phone || null, email: fields.email || null, address: fields.address || null, salary: fields.salary, joining_date: fields.joining_date || null });
+          if (fields.status !== teacher.data.status) await updateStatus.mutateAsync({ status: fields.status });
+          onSaved();
+        } catch (error) {
+          toast.pushToast("error", getFriendlyErrorMessage(error));
+        }
+      }}>
+        <FormSection
+          title={`Edit ${teacher.data.teacher_no}`}
+          description="Employment status changes are recorded by the backend."
+          actions={<button type="button" className="btn btn-ghost p-2" onClick={onClose} aria-label="Close editor"><X className="h-4 w-4" /></button>}
+        >
+          <div className="grid grid-cols-3 gap-3">
+            <FormField label="Full name" required><input className={inputClass} required value={fields.full_name} onChange={(e) => set("full_name", e.target.value)} /></FormField>
+            <FormField label="Phone"><input className={inputClass} value={fields.phone} onChange={(e) => set("phone", e.target.value)} /></FormField>
+            <FormField label="Email"><input className={inputClass} type="email" value={fields.email} onChange={(e) => set("email", e.target.value)} /></FormField>
+            <FormField label="Salary (Rs.)" required><MoneyInput required value={fields.salary} onChange={(val) => set("salary", val)} /></FormField>
+            <FormField label="Joining date"><input className={inputClass} type="date" value={fields.joining_date} onChange={(e) => set("joining_date", e.target.value)} /></FormField>
+            <FormField label="Employment status"><select className={inputClass} value={fields.status} onChange={(e) => set("status", e.target.value)}><option value="active">Active</option><option value="inactive">Inactive</option><option value="resigned">Resigned</option></select></FormField>
+            <FormField label="Address" className="col-span-3"><textarea className={`${inputClass} h-20 py-2`} value={fields.address} onChange={(e) => set("address", e.target.value)} /></FormField>
+          </div>
+          <div className="flex justify-end gap-2"><button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={onClose}>Cancel</button><button type="submit" className="btn btn-primary px-4 py-2 text-sm" disabled={update.isPending || updateStatus.isPending}>{update.isPending || updateStatus.isPending ? "Saving..." : "Save changes"}</button></div>
+        </FormSection>
+      </form>
+
+      <FormSection title="Recent attendance history" description="Latest attendance records for this teacher.">
+        {attendanceHistory.isLoading ? (
+          <p className="text-sm text-text-muted">Loading attendance history...</p>
+        ) : attendanceHistory.data && attendanceHistory.data.length > 0 ? (
+          <div className="table-wrap max-h-60 overflow-y-auto">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Remarks</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attendanceHistory.data.slice(0, 30).map((item: Schemas["TeacherAttendanceHistoryItem"]) => (
+                  <tr key={item.id}>
+                    <td>{formatDate(item.attendance_date)}</td>
+                    <td><StatusBadge status={item.status} /></td>
+                    <td>{item.remarks || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-text-muted">No attendance records found for this teacher yet.</p>
+        )}
+      </FormSection>
+    </div>
   );
 }

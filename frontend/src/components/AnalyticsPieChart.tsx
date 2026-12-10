@@ -48,35 +48,35 @@ export const AnalyticsPieChart: React.FC<AnalyticsPieChartProps> = ({
   }
 
   return (
-    <div className="kpi-card kpi-card-primary">
+    <div className="bg-bg-card rounded-md p-4">
       <div>
         <p className="kpi-label">{label}</p>
         <span className="kpi-detail">{detail}</span>
       </div>
       <div className="analytics-pie-chart h-full">
-      <div className="grid grid-cols-2 gap-x-4 gap-y-2 w-full">
-        {data.map((item) => {
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 w-full">
+          {data.map((item) => {
 
-          return (
-            <div
-              key={item.name}
-              className="flex w-full min-w-0 items-start justify-between gap-3 rounded-md text-xs"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: item.fill }}
-                  aria-hidden="true"
-                />
-                <span className="truncate">{item.name}</span>
-              </span>
-              <span className="shrink-0 text-right font-semibold text-text-main">
-                {formatValue(item.value)}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+            return (
+              <div
+                key={item.name}
+                className="flex w-full min-w-0 items-start justify-between gap-3 rounded-md"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: item.fill }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate kpi-detail">{item.name}</span>
+                </span>
+                <span className="shrink-0 text-right font-semibold text-text-main kpi-detail">
+                  {formatValue(item.value)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie

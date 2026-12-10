@@ -1,13 +1,25 @@
-import type { ReactNode } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { DataTable, type ColumnDef } from "../../components/DataTable";
 import { MoneyText } from "../../components/MoneyText";
-import { formatDate, formatDateTime } from "../../lib/format";
+import { formatDate, formatDateTime, formatMoney } from "../../lib/format";
 import type { Schemas } from "../../lib/api";
 import { useDashboardQuery } from "./api";
-import { BriefcaseBusiness, DotIcon, GraduationCap, User } from "lucide-react";
-import PieChartCard from "../../components/PieCharts";
+import { DotIcon } from "lucide-react";
 import { AnalyticsPieChart } from "../../components/AnalyticsPieChart";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+const chartTick = { fill: "var(--chart-axis)", fontSize: 11 };
+
 export function DashboardPage() {
   const dashboard = useDashboardQuery();
 
@@ -42,31 +54,41 @@ export function DashboardPage() {
     { key: "date", header: "Paid", render: (row) => formatDateTime(row.payment_date) },
   ];
 
-  const student_attendence = [
+  const studentAttendanceChart = [
     {
       name: "Present",
-      value: 300,
-      fill: "var(--bg-card)"
+      value: data.today_student_attendance.present,
+      fill: "var(--primary)",
     },
     {
       name: "Absent",
-      value: 50,
-      fill: "transparent"
-    }
-  ]
+      value: data.today_student_attendance.absent,
+      fill: "var(--primary-light)",
+    },
+    {
+      name: "Late / Leave",
+      value: data.today_student_attendance.late + data.today_student_attendance.leave,
+      fill: "var(--chart-3)",
+    },
+  ].filter((d) => d.value > 0);
 
-    const teacher_attendence = [
+  const teacherAttendanceChart = [
     {
       name: "Present",
-      value: 12,
-      fill: "var(--bg-card)"
+      value: data.today_teacher_attendance.present,
+      fill: "var(--primary)",
     },
     {
       name: "Absent",
-      value: 2,
-      fill: "transparent"
-    }
-  ]
+      value: data.today_teacher_attendance.absent,
+      fill: "var(--primary-light)",
+    },
+    {
+      name: "Late / Leave",
+      value: data.today_teacher_attendance.late + data.today_teacher_attendance.leave,
+      fill: "var(--chart-3)",
+    },
+  ].filter((d) => d.value > 0);
 
   return (
     <div className="space-y-6">
@@ -77,8 +99,8 @@ export function DashboardPage() {
         </p>
       </div>
       <section className="grid grid-cols-2 gap-4">
-      <div className="grid" aria-label="Dashboard summary">
-        {/* <MetricCard primary={true}
+        <div className="grid" aria-label="Dashboard summary">
+          {/* <MetricCard primary={true}
           label="Active Students"
           value={String(data.total_active_students)}
           detail="Current no. of Students"
@@ -90,75 +112,170 @@ export function DashboardPage() {
           detail="Current no. of Teachers"
           Icon={<BriefcaseBusiness />}
         /> */}
-        <MetricCard
-          primary
-          label="Collected Fee"
-          value={<MoneyText value={data.fees_collected_this_month} />}
-          detail="Fee Collected this Month"
-          Icon={<>Rs.</>}
-        />
-        {/* <MetricCard
-          label="Outstanding Fee"
-          value={<MoneyText value={data.outstanding_invoices_total} />}
-          detail={`${data.outstanding_invoices_count} invoices`}
-        /> */}
-      </div>
-      <div className="flex flex-col gap-4">
-        {/* <MetricCard
-          label="Collected Today"
-          value={<MoneyText value={data.fees_collected_today} />}
-          detail="Amount of the Fee Collected Today"
-        /> */}
-        <div className="grid grid-cols-2 gap-4 min-h-94">
-          <PieChartCard
-            // data={student_attendence}
-            label="Student Attendance Today"
-            present={data.today_teacher_attendance.present}
-            totalMarked={data.today_teacher_attendance.total_marked}
-            detail="present / marked"
-          />
-          <PieChartCard
-            // data={teacher_attendence}
-            label="Teacher Attendance Today"
-            present={data.today_teacher_attendance.present}
-            totalMarked={data.today_teacher_attendance.total_marked}
-            detail="present / marked"
-          />
+          {/* <MetricCard
+            primary
+            label="Collected Fee"
+            value={<MoneyText value={data.fees_collected_this_month} />}
+            detail="Amount of Fee Collected this Month"
+            Icon={<>Rs.</>}
+          /> */}
+
+          <div className={`kpi-card kpi-card-primary`}>
+            <div className="flex flex-col justify-between border-b-2 border-border-color/40 h-2/3 pb-2">
+              <div>
+                <div className="flex justify-between items-center">
+                  <p className="kpi-label">Fee's Collections</p>
+                  <div className="kpi-icon">{<span className="font-bold">Rs.</span>}</div>
+                </div>
+                <p className="kpi-detail">Amount of Fee Collected this Month</p>
+              </div>
+              <div className="text-5xl text-text-inverse font-extrabold tracking-tight "><MoneyText value={data.fees_collected_this_month} /></div>
+              <p className="kpi-detail">{data.total_active_students} Active Students · {data.total_active_teachers} Active Teachers</p>
+            </div>
+            <div className="grid grid-cols-3 gap-2 h-1/3">
+              <div className="bg-white/16 rounded-sm px-3 py-2 text-text-inverse font-semibold flex flex-col justify-between">
+                <p className="kpi-label">Outstanding Fees</p>
+                <p className="kpi-val"><MoneyText value={data.outstanding_invoices_total}/></p>
+                <span className="kpi-detail">{data.outstanding_invoices_count} Invoice(s) Pending</span>
+              </div>
+              <div className="bg-white/16 rounded-sm px-3 py-2 text-text-inverse font-semibold flex flex-col justify-between">
+                <p className="kpi-label">Today's Collection</p>
+                <p className="kpi-val"><MoneyText value={data.fees_collected_today}/></p>
+                <span className="kpi-detail">{data.recent_payments.length} Recent Payment(s)</span>
+              </div>
+              <div className="bg-white/16 rounded-sm px-3 py-2 text-text-inverse font-semibold flex flex-col justify-between">
+                <p className="kpi-label">Recent Admissions</p>
+                <p className="kpi-val">{data.recent_admissions.length}</p>
+                <span className="kpi-detail">{data.total_active_students} Total Enrolled</span>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+        <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-2 gap-4 min-h-94">
+            <AnalyticsPieChart
+              data={studentAttendanceChart}
+              label="Student Attendance"
+              detail={`${data.today_student_attendance.present} present / ${data.today_student_attendance.total_marked} marked`}
+            />
+            <AnalyticsPieChart
+              data={teacherAttendanceChart}
+              label="Teacher Attendance"
+              detail={`${data.today_teacher_attendance.present} present / ${data.today_teacher_attendance.total_marked} marked`}
+            />
+          </div>
+        </div>
       </section>
-      <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
+      <div className="grid gap-4 grid-cols-[2fr_1fr]">
         <section className="card p-5">
           <h3 className="text-sm font-bold">Monthly Collection</h3>
           {data.monthly_collection_series.length === 0 ? (
             <EmptyState title="No collection data" description="Payments will appear here." />
           ) : (
-            <div className="mt-4 space-y-3">
-              {data.monthly_collection_series.map((point: Schemas["MonthlyCollectionPoint"]) => (
-                  <div key={point.period} className="grid grid-cols-[90px_1fr_auto] items-center gap-3 text-xs">
-                    <span className="text-text-muted">{point.period}</span>
-                    <div className="h-2 overflow-hidden rounded-full bg-bg-muted">
-                      <div className="h-full w-full rounded-full bg-primary" />
-                    </div>
-                    <MoneyText value={point.total_collected} className="min-w-28 text-right" />
-                  </div>
-              ))}
+            <div className="mt-4 h-100 bg-primary-light rounded-sm p-2" role="img" aria-label="Line chart of monthly fee collection">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart
+                  data={data.monthly_collection_series.map((point: Schemas["MonthlyCollectionPoint"]) => ({
+                    period: point.period,
+                    amount: moneyToCents(point.total_collected),
+                  }))}
+                  margin={{ top: 8, right: 12, bottom: 4, left: 12 }}
+                >
+                  <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" />
+                  <XAxis dataKey="period" tick={chartTick} tickLine={false} axisLine={false} />
+                  <YAxis
+                    tick={chartTick}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(value: number) => formatMoney(String(Math.round(value / 100)))}
+                  />
+                  <Tooltip
+                    formatter={(value) => formatCents(Number(value))}
+                    contentStyle={{
+                      backgroundColor: "var(--chart-tooltip-bg)",
+                      borderColor: "var(--chart-tooltip-border)",
+                      color: "var(--chart-tooltip-text)",
+                      borderRadius: "0.5rem",
+                    }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="amount"
+                    name="Collected"
+                    stroke="var(--chart-primary)"
+                    strokeWidth={3}
+                    dot={{ r: 3 }}
+                    activeDot={{ r: 5 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
             </div>
           )}
         </section>
         <section className="card p-5">
           <h3 className="text-sm font-bold">Students by Class</h3>
-          <div className="mt-4 space-y-3">
-            {data.students_by_class.map((item: Schemas["ClassStudentCount"]) => (
-              <div key={item.class_id} className="flex items-center justify-between text-sm kpi-card-primary rounded-full px-2 py-1">
-                <span className="text-text-inverse">{item.class_name}</span>
-                <span className="font-bold">{item.student_count}</span>
-              </div>
-            ))}
-            {data.students_by_class.length === 0 && (
-              <EmptyState title="No class distribution" />
-            )}
-          </div>
+          {data.students_by_class.length === 0 ? (
+            <EmptyState title="No class distribution" />
+          ) : (
+            <div className="mt-4 h-100 bg-primary-light rounded-sm p-2" role="img" aria-label="Horizontal bar chart of students by class">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={data.students_by_class}
+                  layout="vertical"
+                  margin={{ top: 0, right: 0, bottom: 0, left: 0 }}
+                >
+                  <CartesianGrid
+                    stroke="var(--chart-grid)"
+                    strokeDasharray="3 3"
+                    horizontal={false}
+                  />
+
+                  <XAxis
+                    type="number"
+                    tick={chartTick}
+                    tickLine={false}
+                    axisLine={false}
+                    allowDecimals={false}
+                  />
+
+                  <YAxis
+                    type="category"
+                    dataKey="class_name"
+                    orientation="left"
+                    tick={{
+                      ...chartTick,
+                      textAnchor: "start",
+                      fontSize: 12,
+                    }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={50}
+                    mirror={false}
+                  />
+
+                  <Tooltip
+                    formatter={(value) => [
+                      Number(value).toLocaleString(),
+                      "Students",
+                    ]}
+                    contentStyle={{
+                      backgroundColor: "var(--chart-tooltip-bg)",
+                      borderColor: "var(--chart-tooltip-border)",
+                      color: "var(--chart-tooltip-text)",
+                      borderRadius: "0.5rem",
+                    }}
+                  />
+
+                  <Bar
+                    dataKey="student_count"
+                    name="Students"
+                    fill="var(--chart-primary)"
+                    radius={[0, 4, 4, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </section>
       </div>
 
@@ -170,6 +287,12 @@ export function DashboardPage() {
             data={data.recent_admissions}
             rowKey={(row) => row.student_id}
             empty={<EmptyState title="No recent admissions" />}
+            search={{
+              label: "Search recent admissions",
+              placeholder: "Student or admission no.",
+              getSearchText: (row) => `${row.admission_no} ${row.full_name} ${row.class_name ?? ""}`,
+            }}
+            pageSize={5}
           />
         </section>
         <section className="card p-5">
@@ -179,6 +302,12 @@ export function DashboardPage() {
             data={data.recent_payments}
             rowKey={(row) => row.payment_id}
             empty={<EmptyState title="No recent payments" />}
+            search={{
+              label: "Search recent payments",
+              placeholder: "Student, receipt, or invoice",
+              getSearchText: (row) => `${row.receipt_no} ${row.invoice_no} ${row.student_name}`,
+            }}
+            pageSize={5}
           />
         </section>
       </div>
@@ -186,27 +315,17 @@ export function DashboardPage() {
   );
 }
 
-function MetricCard({
-  label,
-  value,
-  detail,
-  primary = false,
-  Icon
-}: {
-  label: string;
-  value: ReactNode;
-  detail?: string;
-  primary?: Boolean;
-  Icon?: ReactNode
-}) {
-  return (
-    <div className={`kpi-card ${primary ? `kpi-card-primary` : ``}`}>
-      <div className="flex justify-between items-center">
-        <p className="kpi-label">{label}</p>
-        <div className="kpi-icon">{Icon}</div>
-      </div>
-      <div className="kpi-val">{value}</div>
-      {detail && <p className="kpi-detail">{detail}</p>}
-    </div>
-  );
+function moneyToCents(value: string) {
+  const [whole = "0", fraction = ""] = value.split(".");
+  const negative = whole.startsWith("-");
+  const absoluteWhole = negative ? whole.slice(1) : whole;
+  const cents = Number(absoluteWhole) * 100 + Number((fraction + "00").slice(0, 2));
+  return negative ? -cents : cents;
+}
+
+function formatCents(value: number) {
+  const absoluteValue = Math.abs(Math.round(value));
+  const whole = Math.floor(absoluteValue / 100);
+  const fraction = String(absoluteValue % 100).padStart(2, "0");
+  return formatMoney(`${value < 0 ? "-" : ""}${whole}.${fraction}`);
 }

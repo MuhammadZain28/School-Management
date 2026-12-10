@@ -19,6 +19,7 @@ from app.modules.fees.calculator import (
     BookSelectionNone,
     BookSelectionPackage,
     BookSnapshot,
+    CalculatedLine,
     CustomChargeInput,
     EnrollmentSnapshot,
     InvoiceCalculationInput,
@@ -36,6 +37,7 @@ from app.modules.fees.models import (
 )
 from app.modules.fees.schemas import (
     BookBreakdownRead,
+    BookSelectionInput,
     CancelInvoiceRequest,
     ExcludedBookRead,
     FeeTypeCreate,
@@ -370,21 +372,39 @@ def create_admission_invoice_in_tx(
     enrollment_id: int,
     admission_fee: Decimal,
     invoice_date: date,
+    books: BookSelectionInput,
     ctx: ActionContext,
-) -> FeeInvoice:
+) -> FeeInvoice | None:
     """Create and immediately issue an admission invoice inside an active transaction."""
     amount = quantize_2dp(admission_fee)
-    if amount <= ZERO:
-        raise DomainError(
-            code="INVOICE_TOTAL_NOT_POSITIVE",
-            message="Admission fee must be positive to create an admission invoice.",
+    calc_in = _load_calculation_input(
+        db,
+        InvoicePreviewRequest(
+            enrollment_id=enrollment_id,
+            invoice_date=invoice_date,
+            books=books,
+        ),
+    )
+    book_calculation = calculate_invoice(calc_in, allow_empty=True)
+    lines = list(book_calculation.lines)
+    if amount > ZERO:
+        admission_ft = db.scalar(select(FeeType).where(FeeType.code == "ADMISSION"))
+        if admission_ft is None:
+            raise NotFoundError("ADMISSION fee type is not configured.")
+        lines.insert(
+            0,
+            CalculatedLine(
+                fee_type_code="ADMISSION",
+                description="Admission Fee",
+                quantity=1,
+                unit_price=amount,
+                amount=amount,
+            ),
         )
-    admission_ft = db.scalar(select(FeeType).where(FeeType.code == "ADMISSION"))
-    if admission_ft is None:
-        raise NotFoundError("ADMISSION fee type is not configured.")
 
-    app_cfg = get_settings(session=db)
-    due = invoice_date + timedelta(days=app_cfg.fees_default_due_days)
+    total_amount = quantize_2dp(amount + book_calculation.total_amount)
+    if total_amount <= ZERO:
+        return None
     invoice_no = next_number(db, "invoice", invoice_date)
 
     # Insert as draft first so items trigger allows inserting the line, then issue.
@@ -394,26 +414,26 @@ def create_admission_invoice_in_tx(
         enrollment_id=enrollment_id,
         invoice_type="admission",
         invoice_date=invoice_date,
-        due_date=due,
+        due_date=book_calculation.due_date,
         billing_month=None,
         billing_year=None,
         status="draft",
-        total_amount=amount,
+        total_amount=total_amount,
         voice_command_id=ctx.voice_command_id,
     )
     db.add(invoice)
     db.flush()
 
-    db.add(
-        FeeInvoiceItem(
-            invoice_id=invoice.id,
-            fee_type_id=admission_ft.id,
-            description="Admission Fee",
-            quantity=1,
-            unit_price=amount,
-        )
+    calculation = InvoiceCalculationResult(
+        lines=tuple(lines),
+        warnings=book_calculation.warnings,
+        total_amount=total_amount,
+        billing_month=None,
+        billing_year=None,
+        due_date=book_calculation.due_date,
+        book_breakdown=book_calculation.book_breakdown,
     )
-    db.flush()
+    _persist_invoice_lines(db, invoice, calculation)
 
     invoice.status = "issued"
     invoice.issued_at = clock.now()
@@ -428,7 +448,7 @@ def create_admission_invoice_in_tx(
         details={
             "invoice_no": invoice.invoice_no,
             "invoice_type": "admission",
-            "total": f"{amount:.2f}",
+            "total": f"{total_amount:.2f}",
         },
     )
     return invoice

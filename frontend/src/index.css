@@ -15,6 +15,7 @@
 
 
 
+
 @theme {
   /* Typography */
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system,
@@ -40,25 +41,25 @@
 
   /* Borders */
   --color-border-color: #e2e4f0;
-  --color-border-focus: #059669;
+  --color-border-focus: #18182b;
   --color-border-input: #cbd0e1;
 
   /* =========================================================
-     PRIMARY - EMERALD
+     PRIMARY - CHARCOAL
   ========================================================= */
 
   --color-primary: #18182b;
-  --color-primary-hover: #047857;
-  --color-primary-light: #ecfdf5;
-  --color-primary-muted: #a7f3d0;
+  --color-primary-hover: #272744;
+  --color-primary-light: #f1f2f9;
+  --color-primary-muted: #dfe1ed;
   --color-primary-gradient: linear-gradient(
     90deg,
-    #059669 0%,
-    #047857 100%
+    #18182b 0%,
+    #272744 100%
   );
 
   /* =========================================================
-     SECONDARY - CHARCOAL
+     SECONDARY - NEUTRAL
   ========================================================= */
 
   --color-dark-accent: #18182b;
@@ -166,20 +167,20 @@
 
   /* Border Aliases */
   --border-default: #e2e4f0;
-  --border-focused: #059669;
+  --border-focused: #18182b;
 
-  /* Primary Aliases - Emerald */
-  --primary-default: #059669;
-  --primary-hover: #047857;
-  --primary-light: #ecfdf5;
-  --primary-muted: #a7f3d0;
+  /* Primary Aliases - Charcoal */
+  --primary-default: #18182b;
+  --primary-hover: #272744;
+  --primary-light: #f1f2f9;
+  --primary-muted: #dfe1ed;
   --primary-gradient: linear-gradient(
     90deg,
-    #059669 0%,
-    #047857 100%
+    #18182b 0%,
+    #272744 100%
   );
 
-  /* Secondary Aliases - Charcoal */
+  /* Secondary Aliases - Neutral */
   --secondary-default: #18182b;
   --secondary-hover: #272744;
   --secondary-light: #f1f2f9;
@@ -203,7 +204,7 @@
 }
 
 /* =========================================================
-   DARK THEME - BLACK / CHARCOAL / EMERALD
+   DARK THEME - BLACK / CHARCOAL / WHITE
 ========================================================= */
 
 .dark {
@@ -227,25 +228,25 @@
 
   /* Borders */
   --color-border-color: #292e46;
-  --color-border-focus: #34d399;
+  --color-border-focus: #f4f5ff;
   --color-border-input: #343a55;
 
   /* =========================================================
-     PRIMARY - EMERALD
+     PRIMARY - LIGHT CHARCOAL / WHITE
   ========================================================= */
 
-  /* --color-primary: #34d399; */
-  /* --color-primary-hover: #10b981; */
-  --color-primary-light: #12352b4c;
-  --color-primary-muted: #1f5946;
+  --color-primary: #f4f5ff;
+  --color-primary-hover: #e1e3f2;
+  --color-primary-light: #252a42;
+  --color-primary-muted: #343a55;
   --color-primary-gradient: linear-gradient(
     90deg,
-    #34d399 0%,
-    #10b981 100%
+    #f4f5ff 0%,
+    #c5c9dc 100%
   );
 
   /* =========================================================
-     SECONDARY - WHITE
+     SECONDARY - CHARCOAL
   ========================================================= */
 
   --color-dark-accent: #ffffff;
@@ -314,17 +315,17 @@
 
   /* Border Aliases */
   --border-default: #292e46;
-  --border-focused: #34d399;
+  --border-focused: #f4f5ff;
 
-  /* Primary Aliases - Emerald */
-  --primary-default: #34d399;
-  --primary-hover: #10b981;
-  --primary-light: #0a1e19;
-  --primary-muted: #0e281f;
+  /* Primary Aliases - Charcoal */
+  --primary-default: #f4f5ff;
+  --primary-hover: #e1e3f2;
+  --primary-light: #252a42;
+  --primary-muted: #343a55;
   --primary-gradient: linear-gradient(
     90deg,
-    #34d399 0%,
-    #10b981 100%
+    #f4f5ff 0%,
+    #c5c9dc 100%
   );
 
   /* Secondary Aliases - White */
@@ -548,7 +549,7 @@ li {
 }
 
 .analytics-pie-chart {
-  @apply rounded-lg bg-primary-light p-3;
+  @apply rounded-sm bg-primary-light p-3;
   height: 240px;
 }
 
@@ -640,7 +641,7 @@ li {
 
 .kpi-val {
   display: block;
-  font-size: 1.5rem;
+  font-size: 1.125rem;
   font-weight: 800;
   color: var(--color-text-main);
   letter-spacing: -0.02em;

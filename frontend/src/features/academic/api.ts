@@ -15,6 +15,41 @@ export function useClassesQuery() {
   });
 }
 
+export function useCreateClassMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: Schemas["SchoolClassCreate"]) =>
+      apiRequest<Schemas["SchoolClassRead"]>("/api/v1/classes", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: academicKeys.classes });
+      void qc.invalidateQueries({ queryKey: ["book-options"] });
+      void qc.invalidateQueries({ queryKey: ["promotion-preview"] });
+    },
+  });
+}
+
+export function useUpdateClassMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: number; payload: Schemas["SchoolClassUpdate"] }) =>
+      apiRequest<Schemas["SchoolClassRead"]>(`/api/v1/classes/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: academicKeys.classes });
+      void qc.invalidateQueries({ queryKey: ["book-options"] });
+      void qc.invalidateQueries({ queryKey: ["book-packages"] });
+      void qc.invalidateQueries({ queryKey: ["promotion-preview"] });
+      void qc.invalidateQueries({ queryKey: ["students"] });
+      void qc.invalidateQueries({ queryKey: ["student"] });
+    },
+  });
+}
+
 export function useAcademicYearsQuery() {
   return useQuery<Schemas["AcademicYearRead"][]>({
     queryKey: academicKeys.years,

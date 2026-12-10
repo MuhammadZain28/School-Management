@@ -13,7 +13,7 @@ class DomainError(Exception):
         self,
         code: str,
         message: str,
-        status_code: int = status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code: int = status.HTTP_422_UNPROCESSABLE_CONTENT,
         details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
@@ -75,6 +75,26 @@ CONSTRAINT_ERROR_MAP: dict[str, tuple[int, str, str]] = {
         "CONFLICT",
         "Another academic year is already marked as current.",
     ),
+    "classes_class_name_key": (
+        status.HTTP_409_CONFLICT,
+        "CONFLICT",
+        "A class with this name already exists.",
+    ),
+    "classes_sort_order_key": (
+        status.HTTP_409_CONFLICT,
+        "CONFLICT",
+        "Another class already uses this sort order.",
+    ),
+    "chk_class_monthly_fee": (
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "VALIDATION_ERROR",
+        "Class monthly fee cannot be negative.",
+    ),
+    "chk_class_admission_fee": (
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "VALIDATION_ERROR",
+        "Class admission fee cannot be negative.",
+    ),
     "uq_student_academic_year": (
         status.HTTP_409_CONFLICT,
         "PROMOTION_TARGET_EXISTS",
@@ -101,17 +121,17 @@ CONSTRAINT_ERROR_MAP: dict[str, tuple[int, str, str]] = {
         "This invoice has already been paid.",
     ),
     "fk_payment_invoice_total": (
-        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
         "PAYMENT_AMOUNT_MISMATCH",
         "Payment amount must equal the invoice total.",
     ),
     "fk_package_item_book": (
-        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
         "BOOK_WRONG_CLASS",
         "Book does not belong to the package's class.",
     ),
     "fk_package_item_package": (
-        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
         "BOOK_WRONG_CLASS",
         "Package does not match the specified class.",
     ),
@@ -223,7 +243,7 @@ def map_db_exception(exc: Exception) -> DomainError:
         return DomainError(
             code="INVALID_STATUS_TRANSITION",
             message="Invalid invoice status transition.",
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     if "Deleting from" in raw and "is not allowed" in raw:
         return DomainError(
@@ -269,7 +289,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             for err in exc.errors()
         ]
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content={
                 "code": "VALIDATION_ERROR",
                 "message": "Request validation failed.",

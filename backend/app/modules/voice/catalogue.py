@@ -118,6 +118,22 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         description="Navigate to Settings",
         route="/settings",
     ),
+    CommandDefinition(
+        command_name="navigation.classes",
+        canonical_phrase="Open Classes Page",
+        aliases=("open classes page", "go to classes page", "open class management page"),
+        group="navigation",
+        description="Navigate to Classes Management",
+        route="/classes",
+    ),
+    CommandDefinition(
+        command_name="navigation.academic_years",
+        canonical_phrase="Open Academic Years Page",
+        aliases=("open academic years page", "go to academic years page"),
+        group="navigation",
+        description="Navigate to Academic Years",
+        route="/academic-years",
+    ),
     # B. Admission form commands
     CommandDefinition(
         command_name="admission.start_new",
@@ -187,7 +203,7 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         canonical_phrase="Select Class",
         aliases=("select class", "enter class", "choose class"),
         group="admission",
-        description="Ask for the class (Classes 1-10)",
+        description="Ask for a supported class (PlayGroup, Nursery, Prep, or Classes 1-10)",
         target_field="class_id",
     ),
     CommandDefinition(
@@ -257,14 +273,38 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         group="admission",
         description="Cancel the current admission-entry task",
     ),
-    # D. Class selection commands (1-10)
+    # D. Class selection commands
+    CommandDefinition(
+        command_name="class.select_playgroup",
+        canonical_phrase="Select PlayGroup",
+        aliases=("select playgroup", "select play group", "playgroup", "play group"),
+        group="class",
+        description="Select PlayGroup",
+        class_sort_order=1,
+    ),
+    CommandDefinition(
+        command_name="class.select_nursery",
+        canonical_phrase="Select Nursery",
+        aliases=("select nursery", "nursery"),
+        group="class",
+        description="Select Nursery",
+        class_sort_order=2,
+    ),
+    CommandDefinition(
+        command_name="class.select_prep",
+        canonical_phrase="Select Prep",
+        aliases=("select prep", "prep"),
+        group="class",
+        description="Select Prep",
+        class_sort_order=3,
+    ),
     CommandDefinition(
         command_name="class.select_1",
         canonical_phrase="Select Class One",
         aliases=("select class one", "select class 1", "class one"),
         group="class",
         description="Select Class 1",
-        class_sort_order=1,
+        class_sort_order=4,
     ),
     CommandDefinition(
         command_name="class.select_2",
@@ -272,7 +312,7 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         aliases=("select class two", "select class 2", "class two"),
         group="class",
         description="Select Class 2",
-        class_sort_order=2,
+        class_sort_order=5,
     ),
     CommandDefinition(
         command_name="class.select_3",
@@ -280,7 +320,7 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         aliases=("select class three", "select class 3", "class three"),
         group="class",
         description="Select Class 3",
-        class_sort_order=3,
+        class_sort_order=6,
     ),
     CommandDefinition(
         command_name="class.select_4",
@@ -288,7 +328,7 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         aliases=("select class four", "select class 4", "class four"),
         group="class",
         description="Select Class 4",
-        class_sort_order=4,
+        class_sort_order=7,
     ),
     CommandDefinition(
         command_name="class.select_5",
@@ -296,7 +336,7 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         aliases=("select class five", "select class 5", "class five"),
         group="class",
         description="Select Class 5",
-        class_sort_order=5,
+        class_sort_order=8,
     ),
     CommandDefinition(
         command_name="class.select_6",
@@ -304,7 +344,7 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         aliases=("select class six", "select class 6", "class six"),
         group="class",
         description="Select Class 6",
-        class_sort_order=6,
+        class_sort_order=9,
     ),
     CommandDefinition(
         command_name="class.select_7",
@@ -312,7 +352,7 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         aliases=("select class seven", "select class 7", "class seven"),
         group="class",
         description="Select Class 7",
-        class_sort_order=7,
+        class_sort_order=10,
     ),
     CommandDefinition(
         command_name="class.select_8",
@@ -320,7 +360,7 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         aliases=("select class eight", "select class 8", "class eight"),
         group="class",
         description="Select Class 8",
-        class_sort_order=8,
+        class_sort_order=11,
     ),
     CommandDefinition(
         command_name="class.select_9",
@@ -328,7 +368,7 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         aliases=("select class nine", "select class 9", "class nine"),
         group="class",
         description="Select Class 9",
-        class_sort_order=9,
+        class_sort_order=12,
     ),
     CommandDefinition(
         command_name="class.select_10",
@@ -336,7 +376,7 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         aliases=("select class ten", "select class 10", "class ten"),
         group="class",
         description="Select Class 10",
-        class_sort_order=10,
+        class_sort_order=13,
     ),
     # E. General voice-entry controls
     CommandDefinition(
@@ -401,6 +441,64 @@ COMMAND_CATALOGUE: tuple[CommandDefinition, ...] = (
         aliases=("help", "show help", "what can i say"),
         group="voice",
         description="Display supported commands for the current context",
+    ),
+    # F. Module commands (REQUIREMENTS 5.8 / Phase 10)
+    CommandDefinition(
+        command_name="attendance.start_student",
+        canonical_phrase="Start Student Attendance",
+        aliases=("start student attendance",),
+        group="attendance",
+        description="Start student attendance for the selected class and date",
+        route="/attendance/students",
+    ),
+    CommandDefinition(
+        command_name="attendance.mark_all_present",
+        canonical_phrase="Mark All Present",
+        aliases=("mark all present",),
+        group="attendance",
+        description="Mark the visible class list Present, then request confirmation before saving",
+    ),
+    CommandDefinition(
+        command_name="attendance.save",
+        canonical_phrase="Save Attendance",
+        aliases=("save attendance", "submit attendance"),
+        group="attendance",
+        description="Request confirmation before saving attendance",
+        requires_confirmation=True,
+    ),
+    CommandDefinition(
+        command_name="invoice.review_current",
+        canonical_phrase="Review Current Invoice",
+        aliases=("review current invoice", "read current invoice"),
+        group="fees",
+        description="Read back current invoice lines and total",
+    ),
+    CommandDefinition(
+        command_name="invoice.issue",
+        canonical_phrase="Issue Current Invoice",
+        aliases=("issue current invoice", "issue invoice"),
+        group="fees",
+        description="Validate and request confirmation before issuing the current invoice",
+        requires_confirmation=True,
+    ),
+    CommandDefinition(
+        command_name="reports.today_attendance_summary",
+        canonical_phrase="Show Today's Attendance Summary",
+        aliases=(
+            "show todays attendance summary",
+            "show today attendance summary",
+            "todays attendance summary",
+        ),
+        group="reports",
+        description="Display today's attendance summary",
+    ),
+    CommandDefinition(
+        command_name="reports.outstanding_fees",
+        canonical_phrase="Show Outstanding Fees",
+        aliases=("show outstanding fees", "outstanding fees"),
+        group="reports",
+        description="Display outstanding invoices",
+        route="/reports",
     ),
 )
 

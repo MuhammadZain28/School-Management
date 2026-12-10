@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import { useToast } from "../../components/ToastProvider";
-import { ErrorState, FormField, inputClass, LoadingState, PageHeading } from "../../components/CrudUI";
+import { ErrorState, FormField, inputClass, LoadingState, PageHeading, Pagination } from "../../components/CrudUI";
 import { getFriendlyErrorMessage } from "../../lib/errors";
 import { todayIsoDate } from "../../lib/format";
 import type { Schemas } from "../../lib/api";
 import { useClassesQuery } from "../academic/api";
+import { useVoiceAssistant } from "../voice/VoiceContext";
 import {
   useSaveStudentAttendanceMutation,
   useSaveTeacherAttendanceMutation,
@@ -15,6 +16,7 @@ import {
 
 type AttendanceStatus = "present" | "absent" | "late" | "leave";
 type AttendanceMode = "students" | "teachers";
+const pageSize = 25;
 
 const statusOptions: { value: AttendanceStatus; label: string }[] = [
   { value: "present", label: "Present" },
@@ -23,10 +25,21 @@ const statusOptions: { value: AttendanceStatus; label: string }[] = [
   { value: "leave", label: "Leave" },
 ];
 
-export function AttendancePage() {
-  const [mode, setMode] = useState<AttendanceMode>("students");
+export function AttendancePage({ defaultMode }: { defaultMode?: AttendanceMode }) {
+  const [mode, setMode] = useState<AttendanceMode>(defaultMode ?? "students");
   const [classId, setClassId] = useState("");
   const [date, setDate] = useState(todayIsoDate());
+  const [rosterSearch, setRosterSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const { registerModuleBinding } = useVoiceAssistant();
+
+  useEffect(() => {
+    if (defaultMode) {
+      setMode(defaultMode);
+      setRosterSearch("");
+      setPage(1);
+    }
+  }, [defaultMode]);
   const classes = useClassesQuery();
   const studentRoster = useStudentAttendanceRosterQuery(classId ? Number(classId) : null, date);
   const teacherRoster = useTeacherAttendanceRosterQuery(mode === "teachers" ? date : "");
@@ -58,8 +71,20 @@ export function AttendancePage() {
   const isLoading = classes.isLoading || (mode === "students" ? studentRoster.isLoading : teacherRoster.isLoading);
   const isError = classes.isError || (mode === "students" ? studentRoster.isError : teacherRoster.isError);
   const visibleCount = mode === "students" ? students.length : staff.length;
+  const normalizedSearch = rosterSearch.trim().toLocaleLowerCase();
+  const filteredStudents = normalizedSearch
+    ? students.filter((row) => `${row.full_name} ${row.admission_no} ${row.father_name}`.toLocaleLowerCase().includes(normalizedSearch))
+    : students;
+  const filteredStaff = normalizedSearch
+    ? staff.filter((row) => `${row.full_name} ${row.teacher_no} ${row.phone ?? ""}`.toLocaleLowerCase().includes(normalizedSearch))
+    : staff;
+  const filteredCount = mode === "students" ? filteredStudents.length : filteredStaff.length;
+  const pageCount = Math.max(1, Math.ceil(filteredCount / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const visibleStudents = filteredStudents.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const visibleStaff = filteredStaff.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
-  async function saveAttendance() {
+  const saveAttendance = useCallback(async () => {
     try {
       if (mode === "students") {
         await saveStudents.mutateAsync({
@@ -85,7 +110,31 @@ export function AttendancePage() {
     } catch (error) {
       toast.pushToast("error", getFriendlyErrorMessage(error));
     }
-  }
+  }, [classId, date, mode, records, saveStudents, saveTeachers, staff, students, toast, visibleCount]);
+
+  useEffect(() => {
+    registerModuleBinding({
+      getModuleContext: () => ({
+        attendance_class_id: classId ? Number(classId) : null,
+        attendance_date: date,
+        attendance_count: visibleCount,
+      }),
+      onMarkAllPresent: () => {
+        setRecords((current) =>
+          Object.fromEntries(
+            Object.keys(current).map((id) => [
+              id,
+              { ...current[Number(id)], status: "present" as const },
+            ]),
+          ),
+        );
+      },
+      onSaveAttendanceConfirmed: () => {
+        void saveAttendance();
+      },
+    });
+    return () => registerModuleBinding(null);
+  }, [classId, date, mode, registerModuleBinding, saveAttendance, visibleCount]);
 
   if (classes.isLoading) return <LoadingState label="Loading attendance options..." />;
   if (classes.isError || !classes.data) return <ErrorState label="Unable to load classes. Check the backend connection and try again." />;
@@ -95,11 +144,11 @@ export function AttendancePage() {
       <PageHeading title="Attendance" description="Record and correct daily student or teacher attendance." />
       <section className="card flex flex-wrap items-end gap-3 p-4 sm:p-5">
         <div className="flex gap-2" role="group" aria-label="Attendance type">
-          <button type="button" className={`btn px-4 py-2 text-sm ${mode === "students" ? "btn-primary" : "btn-secondary"}`} onClick={() => setMode("students")}>Students</button>
-          <button type="button" className={`btn px-4 py-2 text-sm ${mode === "teachers" ? "btn-primary" : "btn-secondary"}`} onClick={() => setMode("teachers")}>Teachers</button>
+          <button type="button" className={`btn px-4 py-2 text-sm ${mode === "students" ? "btn-primary" : "btn-secondary"}`} onClick={() => { setMode("students"); setRosterSearch(""); setPage(1); }}>Students</button>
+          <button type="button" className={`btn px-4 py-2 text-sm ${mode === "teachers" ? "btn-primary" : "btn-secondary"}`} onClick={() => { setMode("teachers"); setRosterSearch(""); setPage(1); }}>Teachers</button>
         </div>
-        {mode === "students" && <FormField label="Class"><select className={`${inputClass} min-w-40`} value={classId} onChange={(e) => setClassId(e.target.value)}><option value="">Select class</option>{classes.data.map((item: Schemas["SchoolClassRead"]) => <option key={item.id} value={item.id}>{item.class_name}</option>)}</select></FormField>}
-        <FormField label="Attendance date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></FormField>
+        {mode === "students" && <FormField label="Class"><select className={`${inputClass} min-w-40`} value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }}><option value="">Select class</option>{classes.data.map((item: Schemas["SchoolClassRead"]) => <option key={item.id} value={item.id}>{item.class_name}</option>)}</select></FormField>}
+        <FormField label="Attendance date"><input className={inputClass} type="date" value={date} onChange={(e) => { setDate(e.target.value); setPage(1); }} /></FormField>
         <button type="button" className="btn btn-secondary px-3 py-2 text-sm" disabled={!visibleCount} onClick={() => setRecords((current) => Object.fromEntries(Object.keys(current).map((id) => [id, { ...current[Number(id)], status: "present" as const }])))}>Mark all present</button>
       </section>
       {isLoading ? <LoadingState label="Loading roster..." /> : isError ? <ErrorState label="Unable to load this attendance roster. Check the selected date and try again." /> : mode === "students" && !classId ? (
@@ -107,14 +156,29 @@ export function AttendancePage() {
       ) : (
         <section className="card p-4 sm:p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div><h2 className="text-lg font-bold">{mode === "students" ? studentRoster.data?.class_name ?? "Student roster" : "Teacher roster"}</h2><p className="text-xs text-text-muted">{mode === "students" ? studentRoster.data?.year_name : "Active staff"} · {visibleCount} record(s)</p></div>
+            <div><h2 className="text-lg font-bold">{mode === "students" ? studentRoster.data?.class_name ?? "Student roster" : "Teacher roster"}</h2><p className="text-xs text-text-muted">{mode === "students" ? studentRoster.data?.year_name : "Active staff"} · {filteredCount === visibleCount ? visibleCount : `${filteredCount} of ${visibleCount}`} record(s)</p></div>
             <button type="button" className="btn btn-primary px-4 py-2 text-sm" disabled={pending || !visibleCount} onClick={() => void saveAttendance()}><Check className="h-4 w-4" />{pending ? "Saving..." : "Save attendance"}</button>
           </div>
-          {mode === "students" ? students.length === 0 ? <p className="p-5 text-center text-sm text-text-muted">No active students are enrolled in this class.</p> : (
-            <div className="space-y-2">{students.map((row: Schemas["StudentAttendanceRosterItem"]) => <AttendanceRow key={row.enrollment_id} id={row.enrollment_id} primary={`${row.full_name} (${row.admission_no})`} secondary={`Father: ${row.father_name}`} value={records[row.enrollment_id]} onChange={(value) => setRecords((current) => ({ ...current, [row.enrollment_id]: value }))} />)}</div>
-          ) : staff.length === 0 ? <p className="p-5 text-center text-sm text-text-muted">No active teachers in this roster.</p> : (
-            <div className="space-y-2">{staff.map((row: Schemas["TeacherAttendanceRosterItem"]) => <AttendanceRow key={row.teacher_id} id={row.teacher_id} primary={`${row.full_name} (${row.teacher_no})`} secondary={row.phone ?? "No phone"} value={records[row.teacher_id]} onChange={(value) => setRecords((current) => ({ ...current, [row.teacher_id]: value }))} />)}</div>
+          {visibleCount > 0 && (
+            <div className="mb-3 space-y-1">
+              <FormField label={`Search ${mode === "students" ? "students" : "teachers"}`}>
+                <input
+                  className={inputClass}
+                  type="search"
+                  placeholder={mode === "students" ? "Name, admission no., or father" : "Name, teacher no., or phone"}
+                  value={rosterSearch}
+                  onChange={(event) => { setRosterSearch(event.target.value); setPage(1); }}
+                />
+              </FormField>
+              <p className="text-xs text-text-muted">Search and pagination only change the visible rows; saving applies to the full roster.</p>
+            </div>
           )}
+          {mode === "students" ? students.length === 0 ? <p className="p-5 text-center text-sm text-text-muted">No active students are enrolled in this class.</p> : filteredStudents.length === 0 ? <p className="p-5 text-center text-sm text-text-muted">No students match this search.</p> : (
+            <div className="space-y-2">{visibleStudents.map((row: Schemas["StudentAttendanceRosterItem"]) => <AttendanceRow key={row.enrollment_id} id={row.enrollment_id} primary={`${row.full_name} (${row.admission_no})`} secondary={`Father: ${row.father_name}`} value={records[row.enrollment_id]} onChange={(value) => setRecords((current) => ({ ...current, [row.enrollment_id]: value }))} />)}</div>
+          ) : staff.length === 0 ? <p className="p-5 text-center text-sm text-text-muted">No active teachers in this roster.</p> : filteredStaff.length === 0 ? <p className="p-5 text-center text-sm text-text-muted">No teachers match this search.</p> : (
+            <div className="space-y-2">{visibleStaff.map((row: Schemas["TeacherAttendanceRosterItem"]) => <AttendanceRow key={row.teacher_id} id={row.teacher_id} primary={`${row.full_name} (${row.teacher_no})`} secondary={row.phone ?? "No phone"} value={records[row.teacher_id]} onChange={(value) => setRecords((current) => ({ ...current, [row.teacher_id]: value }))} />)}</div>
+          )}
+          {visibleCount > 0 && <Pagination page={currentPage} pageSize={pageSize} total={filteredCount} onChange={setPage} />}
         </section>
       )}
     </div>

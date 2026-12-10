@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.money import Money
-from app.modules.fees.schemas import InvoiceDetailRead, InvoiceSummaryRead
+from app.modules.fees.schemas import BookSelectionInput, InvoiceDetailRead, InvoiceSummaryRead
 
 GenderType = Literal["male", "female", "other"]
 StudentStatus = Literal["active", "left", "graduated"]
@@ -58,6 +58,7 @@ class AdmissionCreateRequest(BaseModel):
     monthly_fee: Money = Field(ge=Decimal("0"))
     admission_fee: Money = Field(default=Decimal("0.00"), ge=Decimal("0"))
     generate_admission_invoice: bool = True
+    books: BookSelectionInput = Field(default_factory=BookSelectionInput)
 
 
 class AdmissionCreateResponse(BaseModel):

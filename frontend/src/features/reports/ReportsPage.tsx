@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Download, Printer } from "lucide-react";
 import { DataTable, type ColumnDef } from "../../components/DataTable";
 import { EmptyState } from "../../components/EmptyState";
@@ -25,7 +26,26 @@ type ReportTab =
   | "admissions";
 
 export function ReportsPage() {
-  const [tab, setTab] = useState<ReportTab>("fee");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get("tab") as ReportTab | null;
+  const validTabs: ReportTab[] = [
+    "fee",
+    "outstanding",
+    "student-attendance",
+    "teacher-attendance",
+    "books",
+    "admissions",
+  ];
+  const [tab, setTab] = useState<ReportTab>(
+    initialTab && validTabs.includes(initialTab) ? initialTab : "fee",
+  );
+
+  useEffect(() => {
+    const paramTab = searchParams.get("tab") as ReportTab | null;
+    if (paramTab && validTabs.includes(paramTab) && paramTab !== tab) {
+      setTab(paramTab);
+    }
+  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
   const [fromDate, setFromDate] = useState(todayIsoDate().slice(0, 8) + "01");
   const [toDate, setToDate] = useState(todayIsoDate());
   const [granularity, setGranularity] = useState<"daily" | "monthly" | "yearly">("daily");
@@ -88,7 +108,10 @@ export function ReportsPage() {
                 ? "bg-primary text-text-inverse"
                 : "text-text-secondary hover:bg-bg-muted"
             }`}
-            onClick={() => setTab(item.id)}
+            onClick={() => {
+              setTab(item.id);
+              setSearchParams({ tab: item.id });
+            }}
           >
             {item.label}
           </button>
@@ -300,6 +323,12 @@ function FeeCollectionReport({
         data={data.rows}
         rowKey={(row) => row.period}
         empty={<EmptyState title="No fee collection for this period" />}
+        search={{
+          label: "Search fee collection",
+          placeholder: "Period",
+          getSearchText: (row) => row.period,
+        }}
+        pageSize={10}
       />
       {data.by_category.length > 0 && (
         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -368,7 +397,18 @@ function OutstandingReport({
         <span>Count: <strong>{data.total_count}</strong></span>
         <span>Outstanding: <MoneyText value={data.total_outstanding} className="font-bold" /></span>
       </div>
-      <DataTable columns={columns} data={data.rows} rowKey={(row) => row.invoice_id} empty={<EmptyState title="No outstanding invoices" />} />
+      <DataTable
+        columns={columns}
+        data={data.rows}
+        rowKey={(row) => row.invoice_id}
+        empty={<EmptyState title="No outstanding invoices" />}
+        search={{
+          label: "Search outstanding invoices",
+          placeholder: "Invoice, student, admission, or class",
+          getSearchText: (row) => `${row.invoice_no} ${row.student_name} ${row.admission_no} ${row.class_name}`,
+        }}
+        pageSize={10}
+      />
     </ReportShell>
   );
 }
@@ -462,9 +502,31 @@ function StudentAttendanceReport({
       }
     >
       {scope === "monthly" ? (
-        <DataTable columns={monthlyColumns} data={data.monthly_rows} rowKey={(row) => row.student_id} empty={<EmptyState title="No monthly attendance" />} />
+        <DataTable
+          columns={monthlyColumns}
+          data={data.monthly_rows}
+          rowKey={(row) => row.student_id}
+          empty={<EmptyState title="No monthly attendance" />}
+          search={{
+            label: "Search monthly student attendance",
+            placeholder: "Student, admission, or class",
+            getSearchText: (row) => `${row.full_name} ${row.admission_no} ${row.class_name}`,
+          }}
+          pageSize={10}
+        />
       ) : (
-        <DataTable columns={dailyColumns} data={data.daily_rows} rowKey={(row) => row.class_id} empty={<EmptyState title="No daily attendance" />} />
+        <DataTable
+          columns={dailyColumns}
+          data={data.daily_rows}
+          rowKey={(row) => row.class_id}
+          empty={<EmptyState title="No daily attendance" />}
+          search={{
+            label: "Search daily student attendance",
+            placeholder: "Class name",
+            getSearchText: (row) => row.class_name,
+          }}
+          pageSize={10}
+        />
       )}
     </ReportShell>
   );
@@ -546,9 +608,31 @@ function TeacherAttendanceReport({
       }
     >
       {scope === "monthly" ? (
-        <DataTable columns={monthlyColumns} data={data.monthly_rows} rowKey={(row) => row.teacher_id} empty={<EmptyState title="No monthly teacher attendance" />} />
+        <DataTable
+          columns={monthlyColumns}
+          data={data.monthly_rows}
+          rowKey={(row) => row.teacher_id}
+          empty={<EmptyState title="No monthly teacher attendance" />}
+          search={{
+            label: "Search monthly teacher attendance",
+            placeholder: "Teacher name or number",
+            getSearchText: (row) => `${row.full_name} ${row.teacher_no}`,
+          }}
+          pageSize={10}
+        />
       ) : (
-        <DataTable columns={dailyColumns} data={data.daily_rows} rowKey={(row) => row.teacher_id} empty={<EmptyState title="No daily teacher attendance" />} />
+        <DataTable
+          columns={dailyColumns}
+          data={data.daily_rows}
+          rowKey={(row) => row.teacher_id}
+          empty={<EmptyState title="No daily teacher attendance" />}
+          search={{
+            label: "Search daily teacher attendance",
+            placeholder: "Teacher name or number",
+            getSearchText: (row) => `${row.full_name} ${row.teacher_no}`,
+          }}
+          pageSize={10}
+        />
       )}
     </ReportShell>
   );
@@ -598,7 +682,18 @@ function BookSalesReport({
       <div className="mb-4 rounded-lg bg-primary-light px-4 py-3 text-sm">
         Grand total: <MoneyText value={data.grand_total} className="font-bold" />
       </div>
-      <DataTable columns={columns} data={data.rows} rowKey={(row) => `${row.item_kind}-${row.reference_id}`} empty={<EmptyState title="No book sales in this period" />} />
+      <DataTable
+        columns={columns}
+        data={data.rows}
+        rowKey={(row) => `${row.item_kind}-${row.reference_id}`}
+        empty={<EmptyState title="No book sales in this period" />}
+        search={{
+          label: "Search book sales",
+          placeholder: "Book or class",
+          getSearchText: (row) => `${row.item_name} ${row.class_name} ${row.item_kind}`,
+        }}
+        pageSize={10}
+      />
     </ReportShell>
   );
 }
@@ -666,7 +761,18 @@ function AdmissionsReport({
           </div>
         ))}
       </div>
-      <DataTable columns={columns} data={data.rows} rowKey={(row) => row.student_id} empty={<EmptyState title="No admissions in this period" />} />
+      <DataTable
+        columns={columns}
+        data={data.rows}
+        rowKey={(row) => row.student_id}
+        empty={<EmptyState title="No admissions in this period" />}
+        search={{
+          label: "Search admissions",
+          placeholder: "Student, admission, or class",
+          getSearchText: (row) => `${row.full_name} ${row.admission_no} ${row.class_name} ${row.status}`,
+        }}
+        pageSize={10}
+      />
     </ReportShell>
   );
 }

@@ -82,7 +82,7 @@ class ExcludedBookOutput:
 
 @dataclass(frozen=True)
 class CalculatedLine:
-    fee_type_code: Literal["MONTHLY", "PAPER", "OTHER", "BOOKS"]
+    fee_type_code: Literal["ADMISSION", "MONTHLY", "PAPER", "OTHER", "BOOKS"]
     description: str
     quantity: int
     unit_price: Decimal
@@ -131,7 +131,9 @@ class InvoiceCalculationResult:
     book_breakdown: BookBreakdownOutput
 
 
-def calculate_invoice(inp: InvoiceCalculationInput) -> InvoiceCalculationResult:
+def calculate_invoice(
+    inp: InvoiceCalculationInput, *, allow_empty: bool = False
+) -> InvoiceCalculationResult:
     """Pure invoice calculator implementing rules R1-R9."""
     # R8: Eligibility
     if inp.enrollment.student_status != "active":
@@ -432,7 +434,7 @@ def calculate_invoice(inp: InvoiceCalculationInput) -> InvoiceCalculationResult:
 
     # R7: Totals
     total = quantize_2dp(sum((line.amount for line in lines), ZERO))
-    if not lines or total <= ZERO:
+    if (not lines or total <= ZERO) and not allow_empty:
         raise DomainError(
             code="INVOICE_TOTAL_NOT_POSITIVE",
             message="Invoice must contain at least one positive charge line.",

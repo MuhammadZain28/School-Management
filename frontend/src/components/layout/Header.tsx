@@ -1,10 +1,10 @@
-﻿// components/layout/Header.tsx
 import { useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { ChevronDown, User, LogOut, School, SparklesIcon, RefreshCcw } from "lucide-react";
+import { ChevronDown, User, LogOut, School, Mic, RefreshCcw } from "lucide-react";
+import { useVoiceAssistant } from "../../features/voice/VoiceContext";
 
 interface HeaderProps {
-  admin?: { username: string; email?: string; } | null;
+  admin?: { username: string; email?: string } | null;
   onLogout?: () => void;
 }
 
@@ -21,8 +21,9 @@ const NAV_LINKS = [
 export default function Header({ admin, onLogout }: HeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const { drawerOpen, setDrawerOpen, voiceState } = useVoiceAssistant();
+  const isListening = voiceState === "listening";
 
-  // Close the profile menu on outside click or Escape
   useEffect(() => {
     if (!menuOpen) return;
     const onClick = (e: MouseEvent) => {
@@ -38,25 +39,31 @@ export default function Header({ admin, onLogout }: HeaderProps) {
   }, [menuOpen]);
 
   return (
-    <header className="sticky top-0 z-40 w-full px-3 py-3.5 flex items-center justify-between bg-linear-to-b from-bg-main from-40% to-100% to-transparent">
-      <div className="flex items-center space-x-8 min-w-0">
-        <NavLink to="/" className="flex items-center space-x-2.5 bg-bg-card shrink-0 rounded-full p-1 shadow-md">
-          <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-text-inverse shadow-sm">
-            <School className="w-4 h-4" />
+    <header className="no-print sticky top-0 z-40 flex w-full items-center justify-between bg-linear-to-b from-bg-main from-40% to-transparent px-3 py-3.5">
+      <div className="flex min-w-0 items-center space-x-6">
+        <NavLink
+          to="/"
+          className="flex shrink-0 items-center space-x-2.5 rounded-full bg-bg-card p-1 shadow-md"
+        >
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-text-inverse shadow-sm">
+            <School className="h-4 w-4" />
           </div>
-          <span className="font-semibold text-md text-text-main tracking-tight mr-3">
+          <span className="me-3 text-md font-semibold tracking-tight text-text-main">
             School Manager
           </span>
         </NavLink>
 
-        <nav className="flex items-center space-x-1 bg-bg-card rounded-full p-1 shadow-md" aria-label="School sections">
+        <nav
+          className="flex items-center space-x-1 rounded-full bg-bg-card p-1 shadow-md"
+          aria-label="School sections"
+        >
           {NAV_LINKS.map(({ to, label, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `px-3 py-2 text-sm font-medium rounded-full transition-all ${
+                `rounded-full px-3 py-2 text-sm font-medium transition-all ${
                   isActive
                     ? "bg-primary text-text-inverse shadow-sm"
                     : "text-text-main hover:bg-bg-muted"
@@ -72,21 +79,32 @@ export default function Header({ admin, onLogout }: HeaderProps) {
       <div className="flex items-center space-x-3">
         <button
           type="button"
-          className="rounded-full btn bg-bg-card hover:bg-bg-muted shadow-md text-sm p-1"
+          className="btn rounded-full bg-bg-card p-1 text-sm shadow-md hover:bg-bg-muted"
           onClick={() => window.location.reload()}
+          aria-label="Refresh page"
+          title="Refresh"
         >
-          <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-text-inverse shadow-sm">
-            <RefreshCcw className="w-4 h-4" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-text-inverse shadow-sm">
+            <RefreshCcw className="h-4 w-4" />
           </div>
         </button>
         <button
           type="button"
-          className="rounded-full btn bg-bg-card hover:bg-bg-muted shadow-md ps-1 pe-3 py-1 text-sm"
-          onClick={() => window.location.reload()}
+          className={`btn rounded-full ps-1 pe-3 py-1 text-sm shadow-md ${
+            drawerOpen ? "bg-primary-light text-primary ring-2 ring-primary" : "bg-bg-card hover:bg-bg-muted"
+          }`}
+          onClick={() => setDrawerOpen((open) => !open)}
+          aria-expanded={drawerOpen}
+          aria-label="Toggle Voice Assistant"
         >
-          <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-text-inverse shadow-sm">
-            <SparklesIcon className="h-4 w-4 text-text-inverse" />
-          </div> Voice Assistant
+          <div
+            className={`flex h-8 w-8 items-center justify-center rounded-full text-text-inverse shadow-sm ${
+              isListening ? "animate-pulse bg-danger" : "bg-primary"
+            }`}
+          >
+            <Mic className="h-4 w-4 text-text-inverse" />
+          </div>
+          <span>{isListening ? "Listening..." : "Voice Assistant"}</span>
         </button>
         <div className="relative" ref={menuRef}>
           <button
@@ -94,21 +112,21 @@ export default function Header({ admin, onLogout }: HeaderProps) {
             onClick={() => setMenuOpen((o) => !o)}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className="flex items-center space-x-3 pl-1 py-1 pr-3 rounded-full shadow-md bg-bg-card hover:border-border-focus transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+            className="flex items-center space-x-3 rounded-full bg-bg-card py-1 ps-1 pe-3 shadow-md transition-all hover:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
           >
-            <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-text-inverse">
-              <User className="w-4 h-4" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-text-inverse">
+              <User className="h-4 w-4" />
             </div>
-            <div className="hidden sm:flex flex-col text-left">
-              <span className="text-xs font-semibold text-text-main leading-tight">
+            <div className="flex flex-col text-left">
+              <span className="text-xs font-semibold leading-tight text-text-main">
                 {admin?.username ?? "Guest"}
               </span>
-              <span className="text-[10px] text-text-muted leading-tight">
+              <span className="text-[10px] leading-tight text-text-muted">
                 {admin?.email ?? "Administrator"}
               </span>
             </div>
             <ChevronDown
-              className={`w-3.5 h-3.5 text-text-muted ml-1 transition-transform ${
+              className={`ms-1 h-3.5 w-3.5 text-text-muted transition-transform ${
                 menuOpen ? "rotate-180" : ""
               }`}
             />
@@ -119,25 +137,26 @@ export default function Header({ admin, onLogout }: HeaderProps) {
               role="menu"
               className="absolute right-0 mt-2 w-48 rounded-xl border border-border-color bg-bg-card p-1.5 shadow-lg"
             >
-              <div className="px-3 py-2 border-b border-border-color mb-1">
-                <p className="text-xs font-semibold text-text-main truncate">
+              <div className="mb-1 border-b border-border-color px-3 py-2">
+                <p className="truncate text-xs font-semibold text-text-main">
                   {admin?.username ?? "Guest"}
                 </p>
-                <p className="text-[10px] text-text-muted">{"School Admin"}</p>
+                <p className="text-[10px] text-text-muted">School Admin</p>
               </div>
-              {onLogout && <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onLogout?.();
-                }}
-                disabled={!onLogout}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-full text-sm text-text-main hover:bg-bg-muted transition-colors disabled:opacity-50"
-              >
-                <LogOut className="w-4 h-4" />
-                Sign out
-              </button>}
+              {onLogout && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onLogout();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-full px-3 py-2 text-sm text-text-main transition-colors hover:bg-bg-muted"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Sign out
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -145,5 +164,3 @@ export default function Header({ admin, onLogout }: HeaderProps) {
     </header>
   );
 }
-
-

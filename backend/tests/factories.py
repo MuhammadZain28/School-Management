@@ -40,7 +40,7 @@ def make_academic_year(
 
 
 def get_class_by_order(db: Session, sort_order: int) -> SchoolClass:
-    cls = db.scalar(select(SchoolClass).where(SchoolClass.sort_order == sort_order))
+    cls = db.scalar(select(SchoolClass).where(SchoolClass.sort_order == sort_order + 3))
     assert cls is not None
     return cls
 

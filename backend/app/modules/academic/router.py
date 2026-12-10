@@ -9,6 +9,7 @@ from app.modules.academic.schemas import (
     PromotionCommitRequest,
     PromotionCommitResult,
     PromotionPreviewResponse,
+    SchoolClassCreate,
     SchoolClassRead,
     SchoolClassUpdate,
 )
@@ -19,6 +20,14 @@ router = APIRouter(tags=["academic"])
 @router.get("/classes", response_model=list[SchoolClassRead])
 def list_classes() -> list[SchoolClassRead]:
     return [SchoolClassRead.model_validate(c) for c in service.list_classes()]
+
+
+@router.post("/classes", response_model=SchoolClassRead, status_code=201)
+def create_class(
+    payload: SchoolClassCreate,
+    ctx: ActionContext = Depends(get_action_context),
+) -> SchoolClassRead:
+    return SchoolClassRead.model_validate(service.create_class(payload, ctx))
 
 
 @router.patch("/classes/{class_id}", response_model=SchoolClassRead)

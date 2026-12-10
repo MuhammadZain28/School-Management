@@ -99,16 +99,21 @@ def admit_student(
         db.flush()
 
         invoice_detail = None
-        if payload.generate_admission_invoice and admission_fee > ZERO:
+        should_create_admission_invoice = (
+            payload.generate_admission_invoice and admission_fee > ZERO
+        ) or payload.books.mode != "none"
+        if should_create_admission_invoice:
             inv = create_admission_invoice_in_tx(
                 db,
                 student_id=student.id,
                 enrollment_id=enrollment.id,
-                admission_fee=admission_fee,
+                admission_fee=admission_fee if payload.generate_admission_invoice else ZERO,
                 invoice_date=payload.admission_date,
+                books=payload.books,
                 ctx=ctx,
             )
-            invoice_detail = get_invoice_detail(inv.id, session=db)
+            if inv is not None:
+                invoice_detail = get_invoice_detail(inv.id, session=db)
 
         write_audit_log(
             db,

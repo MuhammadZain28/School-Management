@@ -13,9 +13,14 @@ import { StudentsPage } from "./features/students/StudentsPage";
 import { TeachersPage } from "./features/teachers/TeachersPage";
 import { BooksPage } from "./features/books/BooksPage";
 import { AcademicYearsPage } from "./features/academic/AcademicYearsPage";
+import { ClassesPage } from "./features/academic/ClassesPage";
 import { AttendancePage } from "./features/attendance/AttendancePage";
 import { FeesPage } from "./features/fees/FeesPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
+import { VoiceProvider } from "./features/voice/VoiceContext";
+import { VoiceAssistantPanel } from "./features/voice/VoiceAssistantPanel";
+import { PrintInvoicePage } from "./print/PrintInvoicePage";
+import { PrintReceiptPage } from "./print/PrintReceiptPage";
 import { apiRequest, clearAuthToken, type Schemas } from "./lib/api";
 import { getFriendlyErrorMessage } from "./lib/errors";
 import "./App.css";
@@ -35,7 +40,15 @@ function AppShell() {
   const [setupRequired, setSetupRequired] = useState(false);
   const [authError, setAuthError] = useState("");
   const [checkAttempt, setCheckAttempt] = useState(0);
+  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">(() =>
+    localStorage.getItem("school-theme") === "dark" ? "dark" : "light",
+  );
   const toast = useToast();
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
+    localStorage.setItem("school-theme", resolvedTheme);
+  }, [resolvedTheme]);
 
   useEffect(() => {
     let active = true;
@@ -107,25 +120,54 @@ function AppShell() {
   }
 
   return (
-    <div className="min-h-screen bg-bg-main text-text-main">
-      <Header admin={{ username: "admin" }} onLogout={() => void logout()} />
-      <Sidebar admin={{ username: "admin" }} resolvedTheme="light" toggleTheme={() => {}} />
-      <div className="min-h-screen ps-17">
-        <main className="mx-auto p-4">
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/students" element={<StudentsPage />} />
-            <Route path="/teachers" element={<TeachersPage />} />
-            <Route path="/attendance" element={<AttendancePage />} />
-            <Route path="/books" element={<BooksPage />} />
-            <Route path="/academic-years" element={<AcademicYearsPage />} />
-            <Route path="/fees" element={<FeesPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/reports" element={<ReportsPage />} />
-          </Routes>
-        </main>
-      </div>
-    </div>
+    <VoiceProvider>
+      <Routes>
+        <Route path="/print/invoice/:id" element={<PrintInvoicePage />} />
+        <Route path="/print/receipt/:id" element={<PrintReceiptPage />} />
+        <Route
+          path="*"
+          element={
+            <div className="min-h-screen bg-bg-main text-text-main">
+              <Header admin={{ username: "admin" }} onLogout={() => void logout()} />
+              <Sidebar
+                admin={{ username: "admin" }}
+                resolvedTheme={resolvedTheme}
+                toggleTheme={() =>
+                  setResolvedTheme((current) => (current === "light" ? "dark" : "light"))
+                }
+              />
+              <div className="min-h-screen ps-17">
+                <main className="mx-auto p-4">
+                  <Routes>
+                    <Route path="/" element={<DashboardPage />} />
+                    <Route path="/students" element={<StudentsPage />} />
+                    <Route path="/students/new" element={<StudentsPage defaultShowAdmission />} />
+                    <Route path="/teachers" element={<TeachersPage />} />
+                    <Route path="/attendance" element={<AttendancePage />} />
+                    <Route
+                      path="/attendance/students"
+                      element={<AttendancePage defaultMode="students" />}
+                    />
+                    <Route
+                      path="/attendance/teachers"
+                      element={<AttendancePage defaultMode="teachers" />}
+                    />
+                    <Route path="/books" element={<BooksPage />} />
+                    <Route path="/academic-years" element={<AcademicYearsPage />} />
+                    <Route path="/classes" element={<ClassesPage />} />
+                    <Route path="/fees" element={<FeesPage />} />
+                    <Route path="/fees/invoices/new" element={<FeesPage defaultNewInvoice />} />
+                    <Route path="/settings" element={<SettingsPage />} />
+                    <Route path="/reports" element={<ReportsPage />} />
+                  </Routes>
+                </main>
+              </div>
+              <VoiceAssistantPanel />
+            </div>
+          }
+        />
+      </Routes>
+    </VoiceProvider>
   );
 }
 

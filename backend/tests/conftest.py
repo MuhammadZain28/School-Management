@@ -82,6 +82,18 @@ def clean_database(setup_test_database: str) -> Iterator[None]:
             "academic_years",
         ):
             conn.execute(text(f"TRUNCATE TABLE {tbl} RESTART IDENTITY CASCADE;"))
+        conn.execute(
+            text(
+                """
+                DELETE FROM classes
+                WHERE class_name NOT IN (
+                    'PlayGroup', 'Nursery', 'Prep',
+                    'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5',
+                    'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'
+                );
+                """
+            )
+        )
         conn.execute(text("SET session_replication_role = 'origin';"))
         conn.execute(text("UPDATE number_sequences SET next_value = 1, last_year = NULL;"))
         conn.execute(

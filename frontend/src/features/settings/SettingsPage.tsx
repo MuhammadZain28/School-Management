@@ -1,41 +1,238 @@
 import { useState } from "react";
+import { FolderOpen, Mic } from "lucide-react";
 import { useToast } from "../../components/ToastProvider";
-import { ErrorState, FormField, inputClass, LoadingState, PageHeading } from "../../components/CrudUI";
+import {
+  ErrorState,
+  FormField,
+  FormSection,
+  inputClass,
+  LoadingState,
+  PageHeading,
+} from "../../components/CrudUI";
 import { getFriendlyErrorMessage } from "../../lib/errors";
-import { useSettingsQuery, useTriggerBackupMutation, useUpdateSettingsMutation } from "./api";
+import { openBackupFolder } from "../../lib/tauri";
+import {
+  useNumberSequencesQuery,
+  useSettingsQuery,
+  useTriggerBackupMutation,
+  useUpdateNumberSequenceMutation,
+  useUpdateSettingsMutation,
+  useUpdateVoiceSettingsMutation,
+  useVoiceSettingsQuery,
+} from "./api";
 import type { Schemas } from "../../lib/api";
 
 export function SettingsPage() {
   const settings = useSettingsQuery();
+  const voiceSettings = useVoiceSettingsQuery();
+  const sequences = useNumberSequencesQuery();
   const update = useUpdateSettingsMutation();
+  const updateVoice = useUpdateVoiceSettingsMutation();
   const backup = useTriggerBackupMutation();
   const toast = useToast();
   if (settings.isLoading) return <LoadingState label="Loading school settings..." />;
-  if (settings.isError || !settings.data) return <ErrorState label="Unable to load settings. Check the backend connection and try again." />;
+  if (settings.isError || !settings.data)
+    return (
+      <ErrorState label="Unable to load settings. Check the backend connection and try again." />
+    );
+
+  const voiceEnabled = voiceSettings.data?.enabled ?? settings.data.voice.enabled;
 
   return (
     <div className="space-y-5">
-      <PageHeading title="Settings & backup" description="Configure school details, attendance rules, printed documents, and local backups." />
-      <SettingsForm key={settings.data.school_profile.name + settings.data.school_timezone} settings={settings.data} pending={update.isPending} onSave={async (payload) => {
-        try {
-          await update.mutateAsync(payload);
-          toast.pushToast("success", "School settings saved.");
-        } catch (error) {
-          toast.pushToast("error", getFriendlyErrorMessage(error));
-        }
-      }} />
-      <section className="card flex flex-wrap items-center justify-between gap-4 p-5">
-        <div><h2 className="text-lg font-bold">Create database backup</h2><p className="text-sm text-text-secondary">Write a backup to the configured backup folder.</p></div>
-        <button type="button" className="btn btn-primary px-4 py-2 text-sm" disabled={backup.isPending} onClick={async () => {
+      <PageHeading
+        title="Settings & backup"
+        description="Configure school details, attendance rules, printed documents, number sequences, voice assistant, and local backups."
+      />
+      <SettingsForm
+        key={settings.data.school_profile.name + settings.data.school_timezone}
+        settings={settings.data}
+        pending={update.isPending}
+        onSave={async (payload) => {
           try {
-            const result = await backup.mutateAsync();
-            toast.pushToast("success", `Backup created: ${result.filename}`);
+            await update.mutateAsync(payload);
+            toast.pushToast("success", "School settings saved.");
           } catch (error) {
             toast.pushToast("error", getFriendlyErrorMessage(error));
           }
-        }}>{backup.isPending ? "Creating backup..." : "Create backup"}</button>
-      </section>
+        }}
+      />
+
+      <FormSection
+        title="Voice assistant (Fixed English Command Catalogue)"
+        description="Speech capture stays off until explicitly activated from the header or Voice Assistant panel. Audio and transcripts are never stored."
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-light text-primary">
+              <Mic className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="font-semibold">
+                Fixed-command voice navigation &amp; admission entry
+              </p>
+              <p className="text-xs text-text-muted">
+                Catalogue: {voiceSettings.data?.command_catalog ?? settings.data.voice.command_catalog}
+                {" · "}Audio stored: No · Consequential actions require confirmation
+              </p>
+            </div>
+          </div>
+          <label className="checkbox-field cursor-pointer">
+            <input
+              type="checkbox"
+              checked={voiceEnabled}
+              disabled={updateVoice.isPending}
+              onChange={async (e) => {
+                try {
+                  await updateVoice.mutateAsync({ enabled: e.target.checked });
+                  toast.pushToast(
+                    "success",
+                    e.target.checked ? "Voice Assistant enabled." : "Voice Assistant disabled.",
+                  );
+                } catch (error) {
+                  toast.pushToast("error", getFriendlyErrorMessage(error));
+                }
+              }}
+            />
+            {voiceEnabled ? "Enabled" : "Disabled"}
+          </label>
+        </div>
+      </FormSection>
+
+      {sequences.data && sequences.data.length > 0 && (
+        <NumberSequencesSection sequences={sequences.data} />
+      )}
+
+      <FormSection
+        title="Create database backup"
+        description="Write a verified backup to the configured local folder."
+        actions={
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn btn-secondary px-3 py-2 text-sm"
+              onClick={() => void openBackupFolder(settings.data?.backup_folder)}
+            >
+              <FolderOpen className="h-4 w-4" />
+              Open backup folder
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary px-4 py-2 text-sm"
+              disabled={backup.isPending}
+              onClick={async () => {
+                try {
+                  const result = await backup.mutateAsync();
+                  toast.pushToast("success", `Backup created: ${result.filename}`);
+                } catch (error) {
+                  toast.pushToast("error", getFriendlyErrorMessage(error));
+                }
+              }}
+            >
+              {backup.isPending ? "Creating backup..." : "Create backup"}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-text-secondary">
+          Target folder: <code className="font-mono text-xs">{settings.data.backup_folder}</code>
+        </p>
+      </FormSection>
     </div>
+  );
+}
+
+function NumberSequencesSection({ sequences }: { sequences: Schemas["NumberSequenceRead"][] }) {
+  return (
+    <FormSection
+      title="Number sequences"
+      description="Customize prefixes and formatting for admission, invoice, receipt, and teacher numbers. Sequence counters never reuse old numbers."
+    >
+      <div className="space-y-3">
+        {sequences.map((seq) => (
+          <SequenceRow key={seq.key} seq={seq} />
+        ))}
+      </div>
+    </FormSection>
+  );
+}
+
+function SequenceRow({ seq }: { seq: Schemas["NumberSequenceRead"] }) {
+  const [prefix, setPrefix] = useState(seq.prefix);
+  const [padding, setPadding] = useState(String(seq.padding));
+  const [includeYear, setIncludeYear] = useState(seq.include_year);
+  const [resetYearly, setResetYearly] = useState(seq.reset_yearly);
+  const update = useUpdateNumberSequenceMutation();
+  const toast = useToast();
+
+  return (
+    <form
+      className="grid grid-cols-[10rem_1fr_7rem_auto_auto_auto] items-end gap-3 rounded-lg border border-border-color bg-bg-inset p-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        try {
+          await update.mutateAsync({
+            key: seq.key,
+            payload: {
+              prefix: prefix.trim(),
+              padding: Number(padding),
+              include_year: includeYear,
+              reset_yearly: resetYearly,
+            },
+          });
+          toast.pushToast("success", `Sequence '${seq.key}' updated.`);
+        } catch (error) {
+          toast.pushToast("error", getFriendlyErrorMessage(error));
+        }
+      }}
+    >
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">Key</p>
+        <p className="font-mono text-sm font-bold">{seq.key}</p>
+        <p className="text-xs text-text-muted">Next: {seq.next_value}</p>
+      </div>
+      <FormField label="Prefix">
+        <input
+          className={inputClass}
+          maxLength={20}
+          value={prefix}
+          onChange={(e) => setPrefix(e.target.value)}
+        />
+      </FormField>
+      <FormField label="Padding">
+        <input
+          className={inputClass}
+          type="number"
+          min={1}
+          max={12}
+          value={padding}
+          onChange={(e) => setPadding(e.target.value)}
+        />
+      </FormField>
+      <label className="checkbox-field pb-2">
+        <input
+          type="checkbox"
+          checked={includeYear}
+          onChange={(e) => setIncludeYear(e.target.checked)}
+        />
+        Include year
+      </label>
+      <label className="checkbox-field pb-2">
+        <input
+          type="checkbox"
+          checked={resetYearly}
+          onChange={(e) => setResetYearly(e.target.checked)}
+        />
+        Reset yearly
+      </label>
+      <button
+        type="submit"
+        className="btn btn-secondary px-3 py-2 text-xs"
+        disabled={update.isPending}
+      >
+        {update.isPending ? "Saving..." : "Save"}
+      </button>
+    </form>
   );
 }
 
@@ -74,42 +271,38 @@ function SettingsForm({ settings, pending, onSave }: {
         backup_keep_days: Number(backupDays),
       });
     }}>
-      <section className="card space-y-4 p-5">
-        <h2 className="text-lg font-bold">School profile</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <FormField label="School name"><input className={inputClass} required maxLength={150} value={profile.name} onChange={(e) => setProfile((current) => ({ ...current, name: e.target.value }))} /></FormField>
+      <FormSection title="School profile" description="Printed at the top of invoices, fee receipts, and reports.">
+        <div className="grid grid-cols-3 gap-3">
+          <FormField label="School name" required><input className={inputClass} required maxLength={150} value={profile.name} onChange={(e) => setProfile((current) => ({ ...current, name: e.target.value }))} /></FormField>
           <FormField label="Phone"><input className={inputClass} value={profile.phone} onChange={(e) => setProfile((current) => ({ ...current, phone: e.target.value }))} /></FormField>
           <FormField label="Email"><input className={inputClass} type="email" value={profile.email} onChange={(e) => setProfile((current) => ({ ...current, email: e.target.value }))} /></FormField>
-          <FormField label="Timezone"><input className={inputClass} required value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="Asia/Karachi" /></FormField>
+          <FormField label="Timezone" required><input className={inputClass} required value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="Asia/Karachi" /></FormField>
           <FormField label="Default invoice due days"><input className={inputClass} type="number" min={0} max={365} value={dueDays} onChange={(e) => setDueDays(e.target.value)} /></FormField>
-          <FormField label="Address" className="sm:col-span-2 lg:col-span-3"><textarea className={`${inputClass} h-20 py-2`} value={profile.address} onChange={(e) => setProfile((current) => ({ ...current, address: e.target.value }))} /></FormField>
+          <FormField label="Address" className="col-span-3"><textarea className={`${inputClass} h-20 py-2`} value={profile.address} onChange={(e) => setProfile((current) => ({ ...current, address: e.target.value }))} /></FormField>
         </div>
-      </section>
-      <section className="card space-y-4 p-5">
-        <h2 className="text-lg font-bold">Attendance rules</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      </FormSection>
+      <FormSection title="Attendance rules" description="Control how daily student and teacher attendance statuses are counted in reports.">
+        <div className="grid grid-cols-3 gap-3">
           <label className="checkbox-field"><input type="checkbox" checked={lateAsPresent} onChange={(e) => setLateAsPresent(e.target.checked)} />Count late as present</label>
           <label className="checkbox-field"><input type="checkbox" checked={leaveAsAbsent} onChange={(e) => setLeaveAsAbsent(e.target.checked)} />Count leave as absence</label>
           <label className="checkbox-field"><input type="checkbox" checked={futureAttendance} onChange={(e) => setFutureAttendance(e.target.checked)} />Allow future attendance dates</label>
         </div>
-      </section>
-      <section className="card space-y-4 p-5">
-        <h2 className="text-lg font-bold">Printed documents</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
+      </FormSection>
+      <FormSection title="Printed documents" description="Configure paper size (A4, A5, or 80 mm thermal roll) and footer notes.">
+        <div className="grid grid-cols-2 gap-3">
           <FormField label="Invoice paper size"><select className={inputClass} value={invoicePaper} onChange={(e) => setInvoicePaper(e.target.value as typeof invoicePaper)}><option value="A4">A4</option><option value="A5">A5</option><option value="80mm">80 mm</option></select></FormField>
           <FormField label="Receipt paper size"><select className={inputClass} value={receiptPaper} onChange={(e) => setReceiptPaper(e.target.value as typeof receiptPaper)}><option value="A4">A4</option><option value="A5">A5</option><option value="80mm">80 mm</option></select></FormField>
           <FormField label="Invoice header note"><input className={inputClass} value={invoiceHeader} onChange={(e) => setInvoiceHeader(e.target.value)} /></FormField>
           <FormField label="Invoice footer note"><input className={inputClass} value={invoiceFooter} onChange={(e) => setInvoiceFooter(e.target.value)} /></FormField>
           <FormField label="Receipt footer note"><input className={inputClass} value={receiptFooter} onChange={(e) => setReceiptFooter(e.target.value)} /></FormField>
         </div>
-      </section>
-      <section className="card space-y-4 p-5">
-        <h2 className="text-lg font-bold">Backup retention</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <FormField label="Backup folder"><input className={inputClass} required maxLength={500} value={backupFolder} onChange={(e) => setBackupFolder(e.target.value)} /></FormField>
+      </FormSection>
+      <FormSection title="Backup retention">
+        <div className="grid grid-cols-2 gap-3">
+          <FormField label="Backup folder" required><input className={inputClass} required maxLength={500} value={backupFolder} onChange={(e) => setBackupFolder(e.target.value)} /></FormField>
           <FormField label="Keep backups for (days)"><input className={inputClass} type="number" min={1} max={3650} value={backupDays} onChange={(e) => setBackupDays(e.target.value)} /></FormField>
         </div>
-      </section>
+      </FormSection>
       <div className="flex justify-end"><button type="submit" className="btn btn-primary px-5 py-2.5 text-sm" disabled={pending}>{pending ? "Saving..." : "Save settings"}</button></div>
     </form>
   );

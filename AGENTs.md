@@ -4,7 +4,8 @@ Instructions for AI coding agents and contributors. Read this file fully before 
 
 - Product scope: [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md)
 - Base database schema: [`docs/schema/0001_base_schema.sql`](docs/schema/0001_base_schema.sql)
-- Voice assistant schema (migration 0004): [`docs/schema/0004_voice_assistant.sql`](docs/schema/0004_voice_assistant.sql). The SQL for migration 0002 lives in `SYSTEM_DESIGN.md` section 5.3.
+- Voice assistant schema (migration 0004): [`docs/schema/0004_voice_assistant.sql`](docs/schema/0004_voice_assistant.sql); migration 0007 extends the fixed class-command allowlist for pre-primary levels; migration 0008 adds module-level commands (attendance, invoicing, reports, classes, academic years). The SQL for migration 0002 lives in `SYSTEM_DESIGN.md` section 5.3.
+- Voice command reference: [`docs/VOICE_COMMANDS.md`](docs/VOICE_COMMANDS.md)
 - Single-administrator authentication schema (migration 0005): [`docs/schema/0005_single_admin_auth.sql`](docs/schema/0005_single_admin_auth.sql).
 - Architecture, schema amendments, API, workflows: [`docs/SYSTEM_DESIGN.md`](docs/SYSTEM_DESIGN.md)
 - Frontend visual language and design reference: [`docs/FRONTEND_DESIGN_GUIDE.md`](docs/FRONTEND_DESIGN_GUIDE.md)
@@ -13,9 +14,32 @@ Instructions for AI coding agents and contributors. Read this file fully before 
 
 ---
 
+## Where to Start
+
+Phases **1 through 7** and **9 through 10** (core backend, migrations `0001`–`0008`, desktop-only React Router frontend, form UX/RHF+Zod validation, print sheets, and fixed-command English Voice Assistant UI + backend) are implemented. **Start remaining work at Phase 8 (Hardening, Packaging, Playwright E2E, UAT) and Phase 11 (Voice Hardening & School Staff UAT)** in Section 12 below.
+
+Quick startup commands:
+
+```powershell
+# 1. Start PostgreSQL & apply migrations
+docker compose up -d db
+cd backend; uv run alembic upgrade head; uv run alembic check
+
+# 2. Run the FastAPI backend
+cd backend; uv run uvicorn app.main:app --reload --port 8000
+
+# 3. Run the desktop-only frontend (use npm in frontend/)
+cd frontend; npm install; npm run dev
+
+# 4. Run full backend + frontend verification
+just check
+```
+
+---
+
 ## 1. Project snapshot
 
-A desktop school administration app for **Classes 1–10** (no sections): admission, fee invoicing and collection, teachers, books and course packages, student and teacher attendance, academic years and promotion, dashboard and reports.
+A desktop school administration app for **PlayGroup, Nursery, Prep, and Classes 1–10 by default**, with administrator-managed ordered classes and no sections: admission, fee invoicing and collection, teachers, books and course packages, student and teacher attendance, academic years and promotion, dashboard and reports.
 
 | Layer                         | Technology                                                                                                                                                                                                                                  |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -231,7 +255,7 @@ A task is **done** when:
 | AT-04 | Exclude a book that is not in the package or belongs to another class                                                                                   | `BOOK_NOT_IN_PACKAGE` / `BOOK_WRONG_CLASS`                                                                                                          |
 | AT-05 | Individual books Math + Urdu                                                                                                                            | Two lines at current prices; no package line                                                                                                        |
 | AT-06 | Change Math price to 450 after AT-01 invoice is issued                                                                                                  | Existing invoice unchanged (exclusion snapshot still 400); a new invoice uses 450                                                                   |
-| AT-07 | Admission with admission fee 5,000 and the admission-invoice option enabled                                                                              | Student, enrollment, unique `admission_no`, and issued admission invoice created atomically; when the option is disabled, no invoice is created  |
+| AT-07 | Admission with admission fee 5,000 and the admission-invoice option enabled                                                                              | Student, enrollment, unique `admission_no`, and issued admission invoice created atomically; when disabled, book purchases may still create a book-only invoice |
 | AT-08 | Pay an issued invoice                                                                                                                                   | Payment with receipt number, invoice `paid`, amount equals total                                                                                    |
 | AT-09 | Pay the same invoice twice, including simultaneously                                                                                                    | One success, others `INVOICE_ALREADY_PAID`                                                                                                          |
 | AT-10 | Try to insert a payment with the wrong amount directly in SQL                                                                                           | Rejected by the database (composite FK)                                                                                                             |
@@ -240,14 +264,14 @@ A task is **done** when:
 | AT-13 | Cancel an issued invoice with a reason; then issue a new one                                                                                            | Old number retained and unusable; new unique number; monthly uniqueness allows the new invoice                                                      |
 | AT-14 | Attendance saved twice for the same class and date with changes                                                                                         | One row per student per date, latest values kept                                                                                                    |
 | AT-15 | Mark attendance for a `left` student                                                                                                                    | Rejected with `ENROLLMENT_NOT_ACTIVE`                                                                                                               |
-| AT-16 | Promotion: Class 4 → 5, one repeater, one leaver, Class 10 student                                                                                      | New enrollments created, old ones `promoted`/`left`/`completed`, Class 10 student `graduated`; rerunning the commit skips already enrolled students |
+| AT-16 | Promotion: Class 4 → 5, one repeater, one leaver, highest configured class student                                                                        | New enrollments created, old ones `promoted`/`left`/`completed`, highest-class student `graduated`; rerunning the commit skips already enrolled students |
 | AT-17 | Set a new current academic year                                                                                                                         | Exactly one current year at all times                                                                                                               |
 | AT-18 | Reports: daily/monthly/yearly collection, outstanding, book sales                                                                                       | Match fixture data computed independently                                                                                                           |
 | AT-19 | Search students by name, father's name, contact number, admission number; filter by class/status                                                       | Correct, paginated results                                                                                                                        |
 | AT-20 | Backup then restore into an empty database                                                                                                              | Row counts and a sample invoice match                                                                                                               |
 | AT-21 | Say "Open Student Admission Page"                                                                                                                       | The admission page opens; existing form data is not cleared                                                                                         |
 | AT-22 | Start a new admission and request a supported field                                                                                                     | The assistant prompts for that field and writes the recognized value only to that field                                                             |
-| AT-23 | Select each supported class using its documented English command                                                                                        | Only Classes 1–10 can be selected; unsupported values are rejected                                                                                  |
+| AT-23 | Select each supported class using its documented English command                                                                                        | PlayGroup, Nursery, Prep, and Classes 1–10 can be selected; unsupported values are rejected                                                         |
 | AT-24 | Provide an invalid or unclear field value                                                                                                               | The assistant explains the problem and asks for a repeat; it does not guess or silently replace the value                                           |
 | AT-25 | Review and correct a voice-entered admission using voice, mouse, and keyboard                                                                           | The displayed form reflects the correction and remains editable through all interaction methods                                                     |
 | AT-26 | Say "Submit Admission" and decline or cancel the pending confirmation                                                                                  | No student, enrollment, or admission invoice is written                                                                                             |
@@ -258,6 +282,8 @@ A task is **done** when:
 | AT-31 | Stop listening during capture                                                                                                                          | Microphone capture stops immediately and the interface visibly returns to a non-listening state                                                     |
 | AT-32 | Speech recognition is unavailable                                                                                                                      | The UI reports the failure clearly; the administrator can finish the same workflow with mouse and keyboard                                          |
 | AT-33 | Invoke a future invoice/payment voice command when its module is enabled                                                                                | It remains limited to an explicitly registered action and requires confirmation before issuing an invoice or recording payment                       |
+| AT-34 | Create a class with default fees and a unique sort order; attempt a duplicate order                                                                      | Class is listed in order with the configured defaults; duplicate sort order is rejected                                                              |
+| AT-35 | Admit a student with a book package and admission fee; repeat with an individual book only                                                               | One combined invoice contains the selected lines; book-only purchase omits the admission-fee line                                                     |
 
 ---
 
@@ -267,81 +293,81 @@ Size key: **S** ≈ ≤ 1 day, **M** ≈ 2–4 days, **L** ≈ 1+ week (for one 
 
 ### Phase 0 — Scaffolding and risk spikes (M)
 
-- [ ] P0.1 Monorepo, `just` recipes, `.editorconfig`, pre-commit (ruff, prettier), CI workflow running `just check`
-- [ ] P0.2 `docker-compose.yml` with PostgreSQL 16; Testcontainers fixture in `conftest.py`
-- [ ] P0.3 Backend skeleton: config, db, error handlers, `/health`, OpenAPI
-- [ ] P0.4 Frontend skeleton: Vite + Tailwind + shadcn, router, API client generated from OpenAPI
-- [ ] P0.5 **Spike A:** Tauri starts a PyInstaller sidecar on a free port, passes `API_SECRET`, polls `/health`, terminates it on exit
-- [ ] P0.6 **Spike B:** print a sample A5 invoice from the Tauri webview on the target OS; record the decision (webview print vs ReportLab) in `docs/decisions.md`
-- [ ] P0.7 Copy requirements and base schema into `docs/`
+- [x] P0.1 Monorepo, `just` recipes, `.editorconfig`, pre-commit (ruff, prettier), CI workflow running `just check`
+- [x] P0.2 `docker-compose.yml` with PostgreSQL 16; Testcontainers fixture in `conftest.py`
+- [x] P0.3 Backend skeleton: config, db, error handlers, `/health`, OpenAPI
+- [x] P0.4 Frontend skeleton: Vite + Tailwind + UI components, React Router, API client generated from OpenAPI
+- [x] P0.5 **Spike A:** Tauri starts a PyInstaller sidecar on a free port, passes `API_SECRET`, polls `/health`, terminates it on exit
+- [x] P0.6 **Spike B:** print a sample A5 invoice from the Tauri webview on the target OS; record the decision (webview print vs ReportLab) in `docs/decisions.md`
+- [x] P0.7 Copy requirements and base schema into `docs/`
 
 **Exit:** the desktop window shows backend version and DB status from `/health`.
 
 ### Phase 1 — Foundation (M)
 
-- [ ] P1.1 Alembic `0001` = base schema verbatim; `0002` = amendments from the design doc; `0003` = idempotent seed (classes 1–10, fee types, sequences, default settings)
-- [ ] P1.2 ORM models for all tables; `alembic check` in CI
-- [ ] P1.3 `core`: money, clock, sequences (gapless, year reset), unit of work, error mapping, authenticated `get_actor`, `X-App-Secret` check
-- [ ] P1.4 Settings service + API (`app_settings`, number sequence config); typed settings model
-- [ ] P1.5 Academic years: CRUD, set-current (transactional), classes list
-- [ ] P1.6 Frontend shell: layout, navigation, error boundary, toasts, shared components (DataTable, MoneyText, MoneyInput, DatePicker, ConfirmDialog, empty states)
-- [ ] P1.7 Settings screens (school profile) and academic years screen
+- [x] P1.1 Alembic `0001` = base schema verbatim; `0002` = amendments from the design doc; `0003` = idempotent seed (classes 1–10, fee types, sequences, default settings)
+- [x] P1.2 ORM models for all tables; `alembic check` in CI
+- [x] P1.3 `core`: money, clock, sequences (gapless, year reset), unit of work, error mapping, authenticated `get_actor`, `X-App-Secret` check
+- [x] P1.4 Settings service + API (`app_settings`, number sequence config); typed settings model
+- [x] P1.5 Academic years: CRUD, set-current (transactional), classes list and management
+- [x] P1.6 Frontend shell: layout, navigation, error boundary, toasts, shared components (DataTable, MoneyText, MoneyInput, DatePicker, ConfirmDialog, empty states)
+- [x] P1.7 Settings screens (school profile, number sequences, voice assistant, backup) and academic years screen
 
 **Exit:** create an academic year, set it current, edit school profile; migration tests green.
 
 ### Phase 2 — Books and packages (M)
 
-- [ ] P2.1 Books CRUD (class, name, price, active)
-- [ ] P2.2 Packages per class and academic year, with items (`class_id` composite FKs), price updates
-- [ ] P2.3 Copy packages to a new academic year (optional price adjustment)
-- [ ] P2.4 `GET /classes/{id}/book-options` used by the invoice builder
-- [ ] P2.5 Frontend: books by class, package editor
-- [ ] P2.6 Tests: cross-class book in package is rejected by the database; price updates do not touch history
+- [x] P2.1 Books CRUD (class, name, price, active)
+- [x] P2.2 Packages per class and academic year, with items (`class_id` composite FKs), price updates
+- [x] P2.3 Copy packages to a new academic year (optional price adjustment)
+- [x] P2.4 `GET /classes/{id}/book-options` used by the invoice builder
+- [x] P2.5 Frontend: books by class, package editor, package copy panel
+- [x] P2.6 Tests: cross-class book in package is rejected by the database; price updates do not touch history
 
 **Exit:** Class 5 books and package configured through the UI.
 
 ### Phase 3 — Teachers and students (L)
 
-- [ ] P3.1 Teachers: CRUD, `teacher_no` allocation, status, search; frontend list/form/profile
-- [ ] P3.2 Students: profile CRUD, search by name/admission no/class, status transitions (`active → left/graduated`, reinstate)
-- [ ] P3.3 Enrollments: list history, edit monthly fee / class correction (audited)
-- [ ] P3.4 Interim admission endpoint (student + enrollment + `admission_no`) and admission form UI
-- [ ] P3.5 Student profile page with tabs (Overview, Enrollments; Invoices and Attendance tabs stubbed)
-- [ ] P3.6 Tests: AT-19, status rules, one-enrollment-per-year constraint
+- [x] P3.1 Teachers: CRUD, `teacher_no` allocation, status, search; frontend list/form/profile + attendance history
+- [x] P3.2 Students: profile CRUD, search by name/admission no/class, status transitions (`active → left/graduated`, reinstate)
+- [x] P3.3 Enrollments: list history, edit monthly fee / class correction (audited)
+- [x] P3.4 Interim admission endpoint (student + enrollment + `admission_no`) and admission form UI
+- [x] P3.5 Student profile page with tabs (Overview, Enrollments, Invoices, Attendance)
+- [x] P3.6 Tests: AT-19, status rules, one-enrollment-per-year constraint
 
 **Exit:** admit students and teachers, search, and view profiles.
 
 ### Phase 4 — Fee invoicing and payments (L) — highest risk, most business value
 
-- [ ] P4.1 `calculator.py` pure function with all rules R1–R9; unit + property tests (AT-01…AT-06)
-- [ ] P4.2 Invoice service: preview, save/edit drafts, issue after validation with immutable snapshots, cancel, list/filter, detail
-- [ ] P4.3 Payment service and receipts (AT-08…AT-10), audit log entries
-- [ ] P4.4 Wire the **admission invoice** into the admission endpoint and form (AT-07)
-- [ ] P4.5 Monthly generation with dry run, advisory lock, batching (AT-12)
-- [ ] P4.6 Frontend **invoice builder** with live preview, package checklist and warnings
-- [ ] P4.7 Frontend **collect payment** desk (search by invoice no / admission no / name; keyboard-first), invoices list, outstanding list, monthly generation dialog with draft review before issue
-- [ ] P4.8 Print templates: fee slip (office/student copy) and receipt; print settings
-- [ ] P4.9 Student profile Invoices tab
-- [ ] P4.10 DB trigger tests (AT-10, AT-11), concurrency tests (AT-09, AT-12), cancel and re-issue (AT-13)
+- [x] P4.1 `calculator.py` pure function with all rules R1–R9; unit + property tests (AT-01…AT-06)
+- [x] P4.2 Invoice service: preview, save/edit drafts, issue after validation with immutable snapshots, cancel, list/filter, detail
+- [x] P4.3 Payment service and receipts (AT-08…AT-10), audit log entries
+- [x] P4.4 Wire the **admission invoice** and book-purchase lines into the admission endpoint and form (AT-07)
+- [x] P4.5 Monthly generation with dry run, advisory lock, batching (AT-12)
+- [x] P4.6 Frontend **invoice builder** with live preview, package checklist and warnings
+- [x] P4.7 Frontend **collect payment** desk (search by invoice no / admission no / name; keyboard-first), invoices list, outstanding list, monthly generation dialog with draft review before issue
+- [x] P4.8 Print templates: fee slip (office/student copy) and receipt (`A4`/`A5`/`80mm`); print settings
+- [x] P4.9 Student profile Invoices tab
+- [x] P4.10 DB trigger tests (AT-10, AT-11), concurrency tests (AT-09, AT-12), cancel and re-issue (AT-13)
 
 **Exit:** admit a student → issue invoice with a customized book package → collect payment → print receipt.
 
 ### Phase 5 — Attendance (M)
 
-- [ ] P5.1 Student attendance: roster endpoint, bulk upsert, history, validation (AT-14, AT-15)
-- [ ] P5.2 Teacher attendance: same pattern
-- [ ] P5.3 Percentage calculation per settings; class-wise summary
-- [ ] P5.4 Frontend attendance screens ("mark all present" + exceptions), history on profiles
-- [ ] P5.5 Daily and monthly attendance reports (screen, print, CSV)
+- [x] P5.1 Student attendance: roster endpoint, bulk upsert, history, validation (AT-14, AT-15)
+- [x] P5.2 Teacher attendance: same pattern
+- [x] P5.3 Percentage calculation per settings; class-wise summary
+- [x] P5.4 Frontend attendance screens ("mark all present" + exceptions), history on profiles
+- [x] P5.5 Daily and monthly attendance reports (screen, print, CSV)
 
 **Exit:** a full day of attendance for a class can be marked and corrected; monthly report prints.
 
 ### Phase 6 — Academic year rollover and promotion (M)
 
-- [ ] P6.1 Promotion preview with proposed actions
-- [ ] P6.2 Promotion commit (advisory lock, atomic, skip already enrolled, graduation of Class 10) (AT-16)
-- [ ] P6.3 Set-current flow and package copy integration (AT-17)
-- [ ] P6.4 Frontend promotion wizard (preview → adjust → commit → set current)
+- [x] P6.1 Promotion preview with proposed actions
+- [x] P6.2 Promotion commit (advisory lock, atomic, skip already enrolled, graduation from the highest configured class) (AT-16)
+- [x] P6.3 Set-current flow and package copy integration (AT-17)
+- [x] P6.4 Frontend promotion wizard (preview → adjust → commit → set current)
 - [ ] P6.5 Rehearsal on a seeded database with 500+ students; verify timing and results
 
 **Exit:** a year rollover can be performed end to end without touching historical data.
@@ -355,13 +381,13 @@ Size key: **S** ≈ ≤ 1 day, **M** ≈ 2–4 days, **L** ≈ 1+ week (for one 
 
 **Exit:** dashboard and all listed reports match fixture data.
 
-### Phase 8 — Hardening, packaging, handover (M–L)
+### Phase 8 — Hardening, packaging, handover (M–L)  ← START NEXT
 
 - [ ] P8.1 Backup (button + daily job + retention), restore script, restore drill (AT-20)
 - [ ] P8.2 Startup migration under advisory lock with automatic pre-migration backup
 - [ ] P8.3 Mode B (LAN) option with warning banner and docs
 - [ ] P8.4 UTF-8 name/print rendering check; verify non-Latin text does not break the English LTR interface
-- [ ] P8.5 Installer: `pnpm tauri build`, signed if possible; evaluate embedded PostgreSQL bundling
+- [ ] P8.5 Installer: `npm run tauri build` (`pnpm tauri build`), signed if possible; evaluate embedded PostgreSQL bundling
 - [ ] P8.6 Playwright E2E for the main journeys; performance check with a 3,000-student dataset
 - [ ] P8.7 User guide for front-desk staff (admission, invoicing, collection, attendance, promotion, backup)
 - [ ] P8.8 User acceptance testing with the school using the open questions in the design doc; update defaults
@@ -372,31 +398,31 @@ Size key: **S** ≈ ≤ 1 day, **M** ≈ 2–4 days, **L** ≈ 1+ week (for one 
 
 Starts after the admission form and its validation behavior are available. Voice remains a fixed-command interface; it is not an open-ended assistant.
 
-- [ ] P9.1 Implement the documented English command catalogue and explicit aliases for navigation, form start, field selection, value entry, review, correction, clearing, and help.
-- [ ] P9.2 Add speech capture that is activated only by the user, visibly indicates listening, can be stopped immediately, and does not retain audio.
-- [ ] P9.3 Match recognized text to exactly one registered command; unknown or ambiguous results ask for clarification and cause no action.
-- [ ] P9.4 Connect supported commands to the existing UI fields and validations. Only the currently requested or explicitly selected field may receive a value.
-- [ ] P9.5 Implement review, repeat, next/previous field, correct/clear field, cancel task, and confirmed full-form clearing.
-- [ ] P9.6 Require action-specific confirmation before admission submission; cancellation/no must leave all records unchanged.
-- [ ] P9.7 Cover command aliases, field targeting, invalid values, ambiguity, confirmation, stop/cancel, and unavailable-recognition fallback with deterministic tests.
-- [ ] P9.8 Add voice assistance for invoice, attendance, or other supported modules only after each corresponding workflow exists; register commands explicitly and require confirmation for consequential actions.
+- [x] P9.1 Implement the documented English command catalogue and explicit aliases for navigation, form start, field selection, value entry, review, correction, clearing, and help.
+- [x] P9.2 Add speech capture that is activated only by the user, visibly indicates listening, can be stopped immediately, and does not retain audio.
+- [x] P9.3 Match recognized text to exactly one registered command; unknown or ambiguous results ask for clarification and cause no action.
+- [x] P9.4 Connect supported commands to the existing UI fields and validations. Only the currently requested or explicitly selected field may receive a value.
+- [x] P9.5 Implement review, repeat, next/previous field, correct/clear field, cancel task, and confirmed full-form clearing.
+- [x] P9.6 Require action-specific confirmation before admission submission; cancellation/no must leave all records unchanged.
+- [x] P9.7 Cover command aliases, field targeting, invalid values, ambiguity, confirmation, stop/cancel, and unavailable-recognition fallback with deterministic tests.
+- [x] P9.8 Add voice assistance for invoice, attendance, or other supported modules only after each corresponding workflow exists; register commands explicitly and require confirmation for consequential actions.
 
 **Exit:** documented English commands can navigate to and complete supported admission fields; invalid/unknown speech is safe, submission is confirmed, and the complete GUI workflow remains available.
 
 ### Phase 10: Voice coverage for implemented modules (M)
 
-- [ ] P10.1 Add only approved fixed commands for modules already implemented, following the command registry and matching the existing GUI behavior.
-- [ ] P10.2 Add explicit voice confirmation before invoice issue, payment, invoice cancellation, bulk actions, or promotion; do not allow voice to invoke unsupported operations.
-- [ ] P10.3 Add tests proving commands cannot target an unintended field/action and that cancellation or stale confirmation has no side effects.
-- [ ] P10.4 Keep user-facing prompts and errors in English and show recognized speech so the operator can review and correct it.
+- [x] P10.1 Add only approved fixed commands for modules already implemented, following the command registry and matching the existing GUI behavior.
+- [x] P10.2 Add explicit voice confirmation before invoice issue, payment, invoice cancellation, bulk actions, or promotion; do not allow voice to invoke unsupported operations.
+- [x] P10.3 Add tests proving commands cannot target an unintended field/action and that cancellation or stale confirmation has no side effects.
+- [x] P10.4 Keep user-facing prompts and errors in English and show recognized speech so the operator can review and correct it.
 
 **Exit:** each enabled command is documented, tested, validated through existing services, and does not change the supported product scope.
 
-### Phase 11: Voice hardening and UAT (S–M)
+### Phase 11: Voice hardening and UAT (S–M)  ← VERIFY WITH SCHOOL STAFF
 
-- [ ] P11.1 Verify microphone permission, visible listening state, immediate stop, no background capture, and no audio retention.
-- [ ] P11.2 Test recognition failure and low-confidence behavior; require repeat/correction rather than guessing.
-- [ ] P11.3 Test explicit action confirmation, cancel/no behavior, and action-to-confirmation binding for every enabled consequential command.
+- [ ] P11.1 Verify microphone permission, visible listening state, immediate stop, no background capture, and no audio retention in Tauri desktop build.
+- [ ] P11.2 Test recognition failure and low-confidence behavior in live microphone sessions; require repeat/correction rather than guessing.
+- [ ] P11.3 Test explicit action confirmation, cancel/no behavior, and action-to-confirmation binding end-to-end across all desktop pages.
 - [ ] P11.4 Run the supported English command catalogue with school staff and update only approved command aliases.
 
 **Exit:** the voice assistant safely executes only documented commands while all tasks remain fully usable with mouse and keyboard.

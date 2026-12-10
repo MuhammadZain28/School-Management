@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
@@ -8,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     Identity,
     Index,
+    Numeric,
     SmallInteger,
     String,
     text,
@@ -41,9 +43,19 @@ class AcademicYear(Base):
 
 class SchoolClass(Base):
     __tablename__ = "classes"
-    __table_args__ = (CheckConstraint("sort_order BETWEEN 1 AND 10", name="chk_class_sort_order"),)
+    __table_args__ = (
+        CheckConstraint("sort_order >= 1", name="chk_class_sort_order"),
+        CheckConstraint("monthly_fee >= 0", name="chk_class_monthly_fee"),
+        CheckConstraint("admission_fee >= 0", name="chk_class_admission_fee"),
+    )
 
     id: Mapped[int] = mapped_column(SmallInteger, Identity(always=True), primary_key=True)
     class_name: Mapped[str] = mapped_column(String(30), nullable=False, unique=True)
     sort_order: Mapped[int] = mapped_column(SmallInteger, nullable=False, unique=True)
+    monthly_fee: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, server_default=text("0.00")
+    )
+    admission_fee: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, server_default=text("0.00")
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))

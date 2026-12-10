@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -12,13 +13,28 @@ class SchoolClassRead(BaseModel):
     id: int
     class_name: str
     sort_order: int
+    monthly_fee: Money
+    admission_fee: Money
     is_active: bool
+
+
+class SchoolClassCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    class_name: str = Field(min_length=1, max_length=30)
+    sort_order: int = Field(ge=1, le=32767)
+    monthly_fee: Money = Field(default=Decimal("0.00"), ge=Decimal("0"))
+    admission_fee: Money = Field(default=Decimal("0.00"), ge=Decimal("0"))
+    is_active: bool = True
 
 
 class SchoolClassUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     class_name: str | None = Field(default=None, min_length=1, max_length=30)
+    sort_order: int | None = Field(default=None, ge=1, le=32767)
+    monthly_fee: Money | None = Field(default=None, ge=Decimal("0"))
+    admission_fee: Money | None = Field(default=None, ge=Decimal("0"))
     is_active: bool | None = None
 
 

@@ -15,6 +15,8 @@ from app.core.deps import ActionContext, Actor, write_audit_log
 from app.core.errors import ConflictError, DomainError, ForbiddenError, NotFoundError
 from app.core.money import quantize_2dp
 from app.modules.academic.models import SchoolClass
+from app.modules.fees.service import get_invoice_detail, issue_invoice
+from app.modules.reports.queries import get_dashboard, get_outstanding_report
 from app.modules.settings.service import get_voice_settings
 from app.modules.students.schemas import AdmissionCreateRequest
 from app.modules.students.service import admit_student
@@ -33,6 +35,7 @@ from app.modules.voice.schemas import (
     VoiceConfirmRequest,
     VoiceConfirmResponse,
     VoiceFormState,
+    VoiceModuleContext,
     VoiceSessionCloseResponse,
     VoiceTurnRequest,
     VoiceTurnResponse,
@@ -385,6 +388,7 @@ def _execute_confirmed_command(
     method: str,
     action_hash: str,
     form_state: VoiceFormState | None,
+    module_context: VoiceModuleContext | None,
     actor: Actor,
 ) -> VoiceConfirmResponse:
     now_ts = clock.now()
@@ -441,6 +445,51 @@ def _execute_confirmed_command(
             state="completed",
             assistant_message="Admission form cleared.",
             ui_action="clear_form",
+        )
+
+    if cmd.command_name == "invoice.issue":
+        if module_context is None or module_context.draft_invoice_id is None:
+            cmd.status = "failed"
+            cmd.error_code = "VALIDATION_ERROR"
+            raise DomainError("VALIDATION_ERROR", "No draft invoice is selected to issue.")
+        issued = issue_invoice(module_context.draft_invoice_id, ctx, session=db)
+        cmd.status = "executed"
+        cmd.executed_at = clock.now()
+        write_audit_log(
+            db,
+            ctx,
+            action="voice.command.execute",
+            entity_type="voice_commands",
+            entity_id=cmd.id,
+            details={"command_name": cmd.command_name, "invoice_id": issued.id},
+        )
+        db.flush()
+        return VoiceConfirmResponse(
+            command_id=cmd.id,
+            command_name=cmd.command_name,
+            state="completed",
+            assistant_message=f"Invoice {issued.invoice_no} issued for Rs. {issued.total_amount}.",
+            ui_action="invoice_issued",
+        )
+
+    if cmd.command_name == "attendance.save":
+        cmd.status = "executed"
+        cmd.executed_at = clock.now()
+        write_audit_log(
+            db,
+            ctx,
+            action="voice.command.execute",
+            entity_type="voice_commands",
+            entity_id=cmd.id,
+            details={"command_name": cmd.command_name},
+        )
+        db.flush()
+        return VoiceConfirmResponse(
+            command_id=cmd.id,
+            command_name=cmd.command_name,
+            state="completed",
+            assistant_message="Attendance save confirmed.",
+            ui_action="save_attendance",
         )
 
     raise DomainError("UNSUPPORTED_COMMAND", f"Command '{cmd.command_name}' cannot be confirmed.")
@@ -546,17 +595,42 @@ def process_voice_turn(
                 )
 
             is_confirm_phrase = (
-                open_cmd.command_name == "admission.submit"
-                and norm in ("confirm admission", "confirm", "yes")
-            ) or (
-                open_cmd.command_name == "admission.clear_form"
-                and norm in ("confirm clear", "confirm", "yes")
+                (
+                    open_cmd.command_name == "admission.submit"
+                    and norm in ("confirm admission", "confirm", "yes")
+                )
+                or (
+                    open_cmd.command_name == "admission.clear_form"
+                    and norm in ("confirm clear", "confirm", "yes")
+                )
+                or (
+                    open_cmd.command_name == "invoice.issue"
+                    and norm in ("confirm issue", "confirm invoice", "confirm", "yes")
+                )
+                or (
+                    open_cmd.command_name == "attendance.save"
+                    and norm in ("confirm attendance", "confirm save", "confirm", "yes")
+                )
             )
             if is_confirm_phrase:
                 # Recompute hash for admission.submit to guarantee action-binding (AT-30 / invariant 14)
                 if open_cmd.command_name == "admission.submit":
                     current_hash = compute_action_hash(
                         "admission.submit", payload.form_state.model_dump()
+                    )
+                elif open_cmd.command_name == "invoice.issue":
+                    current_hash = compute_action_hash(
+                        "invoice.issue",
+                        {"draft_invoice_id": payload.module_context.draft_invoice_id},
+                    )
+                elif open_cmd.command_name == "attendance.save":
+                    current_hash = compute_action_hash(
+                        "attendance.save",
+                        {
+                            "class_id": payload.module_context.attendance_class_id,
+                            "date": payload.module_context.attendance_date,
+                            "count": payload.module_context.attendance_count,
+                        },
                     )
                 else:
                     current_hash = compute_action_hash(
@@ -588,6 +662,7 @@ def process_voice_turn(
                     method="voice",
                     action_hash=current_hash,
                     form_state=payload.form_state,
+                    module_context=payload.module_context,
                     actor=actor,
                 )
                 _record_turns(
@@ -743,7 +818,30 @@ def process_voice_turn(
                 ui_action="set_field",
             )
 
-        # 3. Idle state -> match against fixed command catalogue
+        # 3. Idle state -> check stale confirmation phrases, then match fixed command catalogue
+        if norm in (
+            "confirm admission",
+            "confirm",
+            "confirm clear",
+            "confirm issue",
+            "confirm attendance",
+        ):
+            _record_turns(
+                db,
+                session_id=vs.id,
+                command_id=None,
+                stt_provider=payload.stt_provider,
+                stt_confidence=payload.stt_confidence,
+                audio_ms=payload.audio_ms,
+            )
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                state="error",
+                recognized_text=payload.recognized_text,
+                assistant_message="There is no pending action waiting for confirmation.",
+                error_code="NO_PENDING_CONFIRMATION",
+            )
+
         matched, err_code = match_fixed_command(payload.recognized_text)
         if matched is None:
             _record_turns(
@@ -800,17 +898,20 @@ def process_voice_turn(
                 navigate_to=matched.route,
             )
 
-        # B. Class selection (1-10)
+        # B. Class selection (PlayGroup, Nursery, Prep, 1-10)
         if matched.group == "class" and matched.class_sort_order is not None:
             cls = db.scalar(
-                select(SchoolClass).where(SchoolClass.sort_order == matched.class_sort_order)
+                select(SchoolClass).where(
+                    SchoolClass.sort_order == matched.class_sort_order,
+                    SchoolClass.is_active.is_(True),
+                )
             )
             if cls is None:
                 return VoiceTurnResponse(
                     session_id=vs.id,
                     state="error",
                     recognized_text=payload.recognized_text,
-                    assistant_message="Selected class was not found.",
+                    assistant_message="Selected class was not found or is inactive.",
                     error_code="NOT_FOUND",
                 )
             cmd = VoiceCommand(
@@ -837,6 +938,14 @@ def process_voice_turn(
                 recognized_text=payload.recognized_text,
                 matched_command=matched.command_name,
                 field_update=FieldUpdateInstruction(field="class_id", value=cls.id),
+                extra_updates=[
+                    FieldUpdateInstruction(
+                        field="monthly_fee", value=f"{quantize_2dp(cls.monthly_fee):.2f}"
+                    ),
+                    FieldUpdateInstruction(
+                        field="admission_fee", value=f"{quantize_2dp(cls.admission_fee):.2f}"
+                    ),
+                ],
                 assistant_message=f"Selected {cls.class_name}.",
                 ui_action="set_field",
             )
@@ -891,6 +1000,48 @@ def process_voice_turn(
                     f"Submit admission for {payload.form_state.full_name.strip()} "
                     f"(Father: {payload.form_state.father_name.strip()})"
                 )
+            elif matched.command_name == "invoice.issue":
+                draft_id = payload.module_context.draft_invoice_id
+                if draft_id is None:
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        state="error",
+                        recognized_text=payload.recognized_text,
+                        matched_command=matched.command_name,
+                        assistant_message="Save or select a draft invoice first before issuing.",
+                        error_code="VALIDATION_ERROR",
+                    )
+                inv = get_invoice_detail(draft_id, session=db)
+                if inv.status != "draft":
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        state="error",
+                        recognized_text=payload.recognized_text,
+                        matched_command=matched.command_name,
+                        assistant_message=f"Invoice {inv.invoice_no} is already {inv.status}.",
+                        error_code="INVOICE_IMMUTABLE",
+                    )
+                action_hash = compute_action_hash("invoice.issue", {"draft_invoice_id": draft_id})
+                summary = f"Issue invoice {inv.invoice_no} for {inv.student_name} (Rs. {inv.total_amount})"
+            elif matched.command_name == "attendance.save":
+                if payload.module_context.attendance_count <= 0:
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        state="error",
+                        recognized_text=payload.recognized_text,
+                        matched_command=matched.command_name,
+                        assistant_message="Open a class or teacher attendance roster first before saving.",
+                        error_code="VALIDATION_ERROR",
+                    )
+                action_hash = compute_action_hash(
+                    "attendance.save",
+                    {
+                        "class_id": payload.module_context.attendance_class_id,
+                        "date": payload.module_context.attendance_date,
+                        "count": payload.module_context.attendance_count,
+                    },
+                )
+                summary = f"Save {payload.module_context.attendance_count} attendance record(s) for {payload.module_context.attendance_date or 'today'}"
             else:
                 action_hash = compute_action_hash(matched.command_name, {"action": "clear_form"})
                 summary = "Clear all fields on the admission form?"
@@ -1070,9 +1221,72 @@ def process_voice_turn(
                 assistant_message=(
                     "Say navigation commands like 'Open Student Admission Page', "
                     "field commands like 'Enter Student Name', 'Select Class Five', "
-                    "'Review Admission Form', or 'Submit Admission'."
+                    "'Review Admission Form', 'Submit Admission', 'Start Student Attendance', or 'Show Outstanding Fees'."
                 ),
                 ui_action="help",
+            )
+        if matched.command_name == "attendance.start_student":
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                assistant_message="Student attendance opened. Choose a class and date or say 'Mark All Present'.",
+                ui_action="navigate",
+                navigate_to="/attendance/students",
+            )
+        if matched.command_name == "attendance.mark_all_present":
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                assistant_message="Marked visible roster Present. Say 'Save Attendance' to confirm saving.",
+                ui_action="mark_all_present",
+            )
+        if matched.command_name == "invoice.review_current":
+            summary_txt = payload.module_context.invoice_summary or (
+                "Open an invoice draft on the Fees page to review its lines and total."
+            )
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                assistant_message=summary_txt,
+                ui_action="review_invoice",
+            )
+        if matched.command_name == "reports.today_attendance_summary":
+            dash = get_dashboard(session=db)
+            sa = dash.today_student_attendance
+            ta = dash.today_teacher_attendance
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                assistant_message=(
+                    f"Today's attendance: Students {sa.present} present, {sa.absent} absent, {sa.late} late of {sa.total_marked} marked. "
+                    f"Teachers {ta.present} present of {ta.total_marked} marked."
+                ),
+                ui_action="navigate",
+                navigate_to="/reports",
+            )
+        if matched.command_name == "reports.outstanding_fees":
+            rep = get_outstanding_report(session=db)
+            return VoiceTurnResponse(
+                session_id=vs.id,
+                command_id=cmd.id,
+                state="completed",
+                recognized_text=payload.recognized_text,
+                matched_command=matched.command_name,
+                assistant_message=f"Outstanding issued invoices: {rep.total_count} totaling Rs. {rep.total_outstanding}.",
+                ui_action="navigate",
+                navigate_to="/reports?tab=outstanding",
             )
 
         return VoiceTurnResponse(
@@ -1126,6 +1340,7 @@ def confirm_voice_command(
             method=payload.confirmation_method,
             action_hash=payload.action_hash,
             form_state=payload.form_state,
+            module_context=payload.module_context,
             actor=actor,
         )
 

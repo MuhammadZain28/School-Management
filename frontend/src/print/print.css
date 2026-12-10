@@ -1,0 +1,34 @@
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+}
+
+.paper-a4 {
+  width: 210mm;
+  min-height: 297mm;
+}
+
+.paper-a5 {
+  width: 148mm;
+  min-height: 210mm;
+}
+
+.paper-80mm {
+  width: 80mm;
+  font-size: 11px;
+}

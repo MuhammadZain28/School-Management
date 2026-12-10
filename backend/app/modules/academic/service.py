@@ -5,6 +5,7 @@ from app.core import clock
 from app.core.db import unit_of_work
 from app.core.deps import ActionContext, write_audit_log
 from app.core.errors import ConflictError, DomainError, NotFoundError
+from app.core.money import quantize_2dp
 from app.modules.academic.models import AcademicYear, SchoolClass
 from app.modules.academic.schemas import (
     AcademicYearCreate,
@@ -13,6 +14,7 @@ from app.modules.academic.schemas import (
     PromotionCommitResult,
     PromotionPreviewItem,
     PromotionPreviewResponse,
+    SchoolClassCreate,
     SchoolClassUpdate,
 )
 from app.modules.students.models import Student, StudentEnrollment
@@ -21,6 +23,39 @@ from app.modules.students.models import Student, StudentEnrollment
 def list_classes(session: Session | None = None) -> list[SchoolClass]:
     with unit_of_work(session) as db:
         return list(db.scalars(select(SchoolClass).order_by(SchoolClass.sort_order)).all())
+
+
+def create_class(
+    payload: SchoolClassCreate,
+    ctx: ActionContext,
+    session: Session | None = None,
+) -> SchoolClass:
+    with unit_of_work(session) as db:
+        class_name = payload.class_name.strip()
+        if not class_name:
+            raise DomainError(
+                code="VALIDATION_ERROR",
+                message="Class name cannot be empty.",
+                details={"fields": [{"path": "class_name", "message": "Required"}]},
+            )
+        school_class = SchoolClass(
+            class_name=class_name,
+            sort_order=payload.sort_order,
+            monthly_fee=quantize_2dp(payload.monthly_fee),
+            admission_fee=quantize_2dp(payload.admission_fee),
+            is_active=payload.is_active,
+        )
+        db.add(school_class)
+        db.flush()
+        write_audit_log(
+            db,
+            ctx,
+            action="class.create",
+            entity_type="classes",
+            entity_id=school_class.id,
+            details={"class_name": school_class.class_name, "sort_order": school_class.sort_order},
+        )
+        return school_class
 
 
 def update_class(
@@ -34,7 +69,20 @@ def update_class(
         if school_class is None:
             raise NotFoundError(f"Class {class_id} not found.")
         if payload.class_name is not None:
-            school_class.class_name = payload.class_name.strip()
+            class_name = payload.class_name.strip()
+            if not class_name:
+                raise DomainError(
+                    code="VALIDATION_ERROR",
+                    message="Class name cannot be empty.",
+                    details={"fields": [{"path": "class_name", "message": "Required"}]},
+                )
+            school_class.class_name = class_name
+        if payload.sort_order is not None:
+            school_class.sort_order = payload.sort_order
+        if payload.monthly_fee is not None:
+            school_class.monthly_fee = quantize_2dp(payload.monthly_fee)
+        if payload.admission_fee is not None:
+            school_class.admission_fee = quantize_2dp(payload.admission_fee)
         if payload.is_active is not None:
             school_class.is_active = payload.is_active
         write_audit_log(
@@ -192,7 +240,6 @@ def preview_promotion(
 
         classes = list(db.scalars(select(SchoolClass).order_by(SchoolClass.sort_order)).all())
         class_by_id = {c.id: c for c in classes}
-        class_by_order = {c.sort_order: c for c in classes}
 
         existing_target_students = set(
             db.scalars(
@@ -216,12 +263,15 @@ def preview_promotion(
 
         items: list[PromotionPreviewItem] = []
         for enrollment, student, school_class in rows:
-            if school_class.sort_order >= 10:
-                proposed_action = "graduate"
-                next_class = None
-            else:
-                proposed_action = "promote"
-                next_class = class_by_order.get(school_class.sort_order + 1)
+            next_class = next(
+                (
+                    candidate
+                    for candidate in classes
+                    if candidate.sort_order > school_class.sort_order
+                ),
+                None,
+            )
+            proposed_action = "graduate" if next_class is None else "promote"
 
             items.append(
                 PromotionPreviewItem(
@@ -272,9 +322,8 @@ def commit_promotion(
                 message="Source and target academic years must be different.",
             )
 
-        classes = list(db.scalars(select(SchoolClass)).all())
+        classes = list(db.scalars(select(SchoolClass).order_by(SchoolClass.sort_order)).all())
         class_by_id = {c.id: c for c in classes}
-        class_by_order = {c.sort_order: c for c in classes}
 
         promoted = 0
         repeated = 0
@@ -321,11 +370,18 @@ def commit_promotion(
                 if item.target_class_id is not None:
                     dest_class = class_by_id.get(item.target_class_id)
                 else:
-                    dest_class = class_by_order.get(current_class.sort_order + 1)
+                    dest_class = next(
+                        (
+                            candidate
+                            for candidate in classes
+                            if candidate.sort_order > current_class.sort_order
+                        ),
+                        None,
+                    )
                 if dest_class is None:
                     raise DomainError(
                         code="INVALID_PROMOTION_TARGET",
-                        message=f"No next class available for {current_class.class_name}; use graduate.",
+                        message=f"No next class is configured after {current_class.class_name}; use graduate.",
                     )
                 src_enrollment.status = "promoted"
                 db.add(
@@ -347,7 +403,8 @@ def commit_promotion(
 
             elif item.action == "repeat":
                 dest_class_id = item.target_class_id or src_enrollment.class_id
-                if dest_class_id not in class_by_id:
+                dest_class = class_by_id.get(dest_class_id)
+                if dest_class is None:
                     raise NotFoundError(f"Class {dest_class_id} not found.")
                 src_enrollment.status = "completed"
                 db.add(

@@ -12,10 +12,12 @@ from app.modules.academic.schemas import (
     AcademicYearCreate,
     PromotionCommitItem,
     PromotionCommitRequest,
+    SchoolClassCreate,
 )
 from app.modules.academic.service import (
     commit_promotion,
     create_academic_year,
+    create_class,
     preview_promotion,
     set_current_academic_year,
 )
@@ -44,8 +46,8 @@ from app.modules.reports.queries import (
     get_fee_collection_report,
     get_outstanding_report,
 )
-from app.modules.students.schemas import StudentStatusChangeRequest
-from app.modules.students.service import change_student_status, list_students
+from app.modules.students.schemas import AdmissionCreateRequest, StudentStatusChangeRequest
+from app.modules.students.service import admit_student, change_student_status, list_students
 from tests.factories import (
     DEFAULT_CTX,
     get_class_by_order,
@@ -129,6 +131,75 @@ def test_at07_admission_with_and_without_invoice(db_session: Session) -> None:
         generate_admission_invoice=False,
     )
     assert res_without.invoice is None
+
+
+def test_admission_invoice_can_combine_admission_fee_and_book_package(
+    db_session: Session,
+) -> None:
+    year = make_academic_year(db_session)
+    class_five = get_class_by_order(db_session, 5)
+    math = make_book(db_session, class_five.id, "Math", "400.00")
+    english = make_book(db_session, class_five.id, "English", "350.00")
+    package = make_package(
+        db_session, class_five.id, year.id, "Class 5 Bundle", "1000.00", [math.id, english.id]
+    )
+
+    combined = admit_student(
+        AdmissionCreateRequest(
+            full_name="Combined Invoice Student",
+            father_name="Parent",
+            admission_date=date(2026, 4, 5),
+            class_id=class_five.id,
+            monthly_fee=Decimal("2000.00"),
+            admission_fee=Decimal("5000.00"),
+            generate_admission_invoice=True,
+            books=BookSelectionInput(mode="package", package_id=package.id),
+        ),
+        DEFAULT_CTX,
+        session=db_session,
+    )
+    assert combined.invoice is not None
+    assert combined.invoice.invoice_type == "admission"
+    assert combined.invoice.total_amount == Decimal("6000.00")
+    assert [item.fee_type_code for item in combined.invoice.items] == ["ADMISSION", "BOOKS"]
+
+    book_only = admit_student(
+        AdmissionCreateRequest(
+            full_name="Book Only Student",
+            father_name="Parent",
+            admission_date=date(2026, 4, 6),
+            class_id=class_five.id,
+            monthly_fee=Decimal("2000.00"),
+            admission_fee=Decimal("5000.00"),
+            generate_admission_invoice=False,
+            books=BookSelectionInput(mode="individual", book_ids=[math.id]),
+        ),
+        DEFAULT_CTX,
+        session=db_session,
+    )
+    assert book_only.invoice is not None
+    assert book_only.invoice.total_amount == Decimal("400.00")
+    assert [item.fee_type_code for item in book_only.invoice.items] == ["BOOKS"]
+
+    excluded_all = admit_student(
+        AdmissionCreateRequest(
+            full_name="No Charge Student",
+            father_name="Parent",
+            admission_date=date(2026, 4, 7),
+            class_id=class_five.id,
+            monthly_fee=Decimal("2000.00"),
+            admission_fee=Decimal("0.00"),
+            generate_admission_invoice=True,
+            books=BookSelectionInput(
+                mode="package",
+                package_id=package.id,
+                excluded_book_ids=[math.id, english.id],
+            ),
+        ),
+        DEFAULT_CTX,
+        session=db_session,
+    )
+    assert excluded_all.invoice is None
 
 
 def test_at08_at10_at11_payment_and_db_immutability_triggers(db_session: Session) -> None:
@@ -341,6 +412,68 @@ def test_at16_at17_promotion_and_academic_year_switch(db_session: Session) -> No
         text("SELECT COUNT(*) FROM academic_years WHERE is_current = true")
     ).scalar()
     assert curr_count == 1
+
+
+def test_promotion_uses_configured_order_and_skips_inactive_classes(db_session: Session) -> None:
+    source_year = make_academic_year(db_session)
+    target_year = create_academic_year(
+        AcademicYearCreate(
+            year_name="2027-2028",
+            start_date=date(2027, 4, 1),
+            end_date=date(2028, 3, 31),
+        ),
+        DEFAULT_CTX,
+        session=db_session,
+    )
+    junior = create_class(
+        SchoolClassCreate(class_name="Junior Stage", sort_order=14),
+        DEFAULT_CTX,
+        session=db_session,
+    )
+    senior = create_class(
+        SchoolClassCreate(class_name="Senior Stage", sort_order=15),
+        DEFAULT_CTX,
+        session=db_session,
+    )
+    class_ten_student = make_student(db_session, full_name="Class Ten Student", class_order=10)
+    junior_student = admit_student(
+        AdmissionCreateRequest(
+            full_name="Junior Stage Student",
+            father_name="Parent",
+            admission_date=date(2026, 4, 6),
+            class_id=junior.id,
+            monthly_fee=Decimal("2000.00"),
+            admission_fee=Decimal("0.00"),
+            generate_admission_invoice=False,
+        ),
+        DEFAULT_CTX,
+        session=db_session,
+    )
+    senior_student = admit_student(
+        AdmissionCreateRequest(
+            full_name="Senior Stage Student",
+            father_name="Parent",
+            admission_date=date(2026, 4, 7),
+            class_id=senior.id,
+            monthly_fee=Decimal("2000.00"),
+            admission_fee=Decimal("0.00"),
+            generate_admission_invoice=False,
+        ),
+        DEFAULT_CTX,
+        session=db_session,
+    )
+    preview = preview_promotion(
+        target_year.id,
+        from_year_id=source_year.id,
+        session=db_session,
+    )
+    by_student = {item.student_id: item for item in preview.items}
+    class_ten_item = by_student[class_ten_student.student.id]
+    junior_item = by_student[junior_student.student.id]
+    senior_item = by_student[senior_student.student.id]
+    assert class_ten_item.proposed_class_id == junior.id
+    assert junior_item.proposed_class_id == senior.id
+    assert senior_item.proposed_action == "graduate"
 
 
 def test_cross_class_book_in_package_rejected_by_db(db_session: Session) -> None:

@@ -68,14 +68,17 @@ It shall display, where data is available:
 - Save the student and their initial class enrollment together.
 - Associate the enrollment with the current academic year.
 - Preserve the monthly fee and admission fee configured for that enrollment.
+- Prefill the editable monthly and admission fees from the selected class defaults.
 - Allow the administrator to correct a draft form before submission.
   4.2.2 Admission fee invoice
-- The admission form shall include an option to generate the admission-fee invoice during admission.
+- The admission form shall include an option to include the admission fee in an invoice during admission.
 - The administrator shall be able to enable or disable this option before submitting the form.
-- When enabled, the system shall create the student, initial enrollment, and admission-fee invoice as one atomic operation.
+- The administrator may also select an active course package or individual books to purchase during admission.
+- When a fee or book purchase is selected, the system shall create the student, initial enrollment, and one combined admission invoice as one atomic operation.
 - If any part of the operation fails, the system shall not leave a partially created admission.
-- The admission invoice shall use the admission fee entered on the form.
+- The invoice shall contain the selected admission fee and book/package charges; disabling the admission-fee option omits only that fee line.
 - The invoice shall be linked to the newly created student and enrollment.
+- Selecting an all-excluded package with no admission fee shall not create a zero-total invoice.
 - The admission fee shall not be charged again automatically during later academic-year promotions.
   4.2.3 Student records
   The system shall allow the administrator to:
@@ -89,14 +92,18 @@ It shall display, where data is available:
 - Mark a student as active, left, or graduated.
 - View the student's current class and academic year.
   4.3 Academic years and classes
-- The system shall support Classes 1 through 10.
+- The system shall seed PlayGroup, Nursery, Prep, and Classes 1 through 10.
 - Sections are not required.
+- The administrator shall be able to create and manage named classes, set a unique positive sort order, and configure nonnegative default monthly and admission fees.
+- Class sort order shall be displayed and shall determine promotion to the next configured class; students in the highest configured sort order shall be graduated.
+- Class fee defaults shall apply to new admissions only; changing a default shall not alter existing enrollments or invoices.
+- Inactive classes shall not be offered for new admissions.
 - The administrator shall be able to create and manage academic years.
 - Only one academic year shall be marked as current at a time.
 - Class promotion shall take place annually at the start of a new academic year.
 - The system shall preserve each student's previous enrollment rather than overwriting it.
-- The administrator shall be able to promote eligible students to the next class.
-- Students completing Class 10 may be marked as graduated.
+- The administrator shall be able to promote eligible students to the next configured class in sort order.
+- Students in the highest configured class may be marked as graduated.
 - Students who leave shall retain their historical records.
 - New-year enrollments shall be linked to the new academic year.
 - The system shall prevent duplicate enrollment of the same student in the same academic year.
@@ -124,7 +131,7 @@ It shall display, where data is available:
 - Add multiple fee categories to one invoice.
 - Add more than one charge line where appropriate.
 - Enter or select the applicable billing period.
-- Enter a due date.
+- Use a due date defaulting to the invoice date plus the configured number of days (10 days by default); allow the administrator to override it.
 - Review quantities, unit prices, and line totals.
 - Review the complete invoice total before issuing it.
 - Save a draft invoice.
@@ -341,8 +348,8 @@ Voice command Expected action
 "Select Class" Ask for the class
 "Enter Monthly Fee" Ask for monthly fee
 "Enter Admission Fee" Ask for admission fee
-"Enable Admission Fee Invoice" Enable admission invoice generation
-"Disable Admission Fee Invoice" Disable admission invoice generation
+"Enable Admission Fee Invoice" Include the admission fee in the admission invoice
+"Disable Admission Fee Invoice" Omit the admission fee line from the admission invoice
 "Next Field" Move to the next supported field
 "Previous Field" Move to the previous supported field
 "Review Admission Form" Read back or display the entered information
@@ -373,6 +380,9 @@ Example interaction:
     The assistant shall only write a value into the field that is currently requested or explicitly selected.
     D. Class selection commands
     Voice command Expected action
+    "Select PlayGroup" Select PlayGroup
+    "Select Nursery" Select Nursery
+    "Select Prep" Select Prep
     "Select Class One" Select Class 1
     "Select Class Two" Select Class 2
     "Select Class Three" Select Class 3
@@ -384,7 +394,7 @@ Example interaction:
     "Select Class Nine" Select Class 9
     "Select Class Ten" Select Class 10
 
-The assistant shall not accept a class outside Classes 1–10.
+Voice class selection shall remain limited to the explicitly registered pre-primary and Classes 1–10 commands; arbitrary custom class names are not inferred.
 E. General voice-entry controls
 Voice command Expected action
 "Repeat That" Repeat the last assistant prompt or confirmation
@@ -548,8 +558,8 @@ The assistant shall provide feedback through:
    The initial system shall be ready for operational testing when:
 
 - [ ] Student admission and student record management work.
-- [ ] Admission-fee invoicing can be generated directly from the admission form.
-- [ ] Classes 1–10 and annual academic-year promotion work.
+- [ ] Admission and selected book charges can be combined in one invoice during admission.
+- [ ] Class management, default fees, ordered promotion, and annual academic-year rollover work.
 - [ ] Teacher records can be managed.
 - [ ] Fee invoices support multiple charge categories.
 - [ ] Full invoice payments and receipts work.

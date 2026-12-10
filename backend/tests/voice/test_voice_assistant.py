@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -7,11 +8,13 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import Actor
 from app.modules.academic.models import SchoolClass
+from app.modules.fees.schemas import InvoicePreviewRequest, MonthlyFeeSelection
+from app.modules.fees.service import create_invoice_draft, get_invoice_detail
 from app.modules.settings.schemas import VoiceSettingsUpdate
 from app.modules.settings.service import update_voice_settings
-from app.modules.voice.schemas import VoiceFormState, VoiceTurnRequest
+from app.modules.voice.schemas import VoiceFormState, VoiceModuleContext, VoiceTurnRequest
 from app.modules.voice.service import process_voice_turn
-from tests.factories import DEFAULT_CTX, make_academic_year
+from tests.factories import DEFAULT_CTX, make_academic_year, make_student
 
 
 def _enable_voice(db: Session) -> None:
@@ -94,6 +97,17 @@ def test_at23_select_classes_1_to_10_only(db_session: Session) -> None:
         assert res.field_update is not None
         assert res.field_update.field == "class_id"
         cls = db_session.get(SchoolClass, res.field_update.value)
+        assert cls is not None and cls.sort_order == order + 3
+
+    for phrase, order in (("Select PlayGroup", 1), ("Select Nursery", 2), ("Select Prep", 3)):
+        res = process_voice_turn(
+            VoiceTurnRequest(recognized_text=phrase),
+            Actor(),
+            session=db_session,
+        )
+        assert res.state == "completed"
+        assert res.field_update is not None
+        cls = db_session.get(SchoolClass, res.field_update.value)
         assert cls is not None and cls.sort_order == order
 
     # Outside 1-10 rejected
@@ -128,7 +142,7 @@ def test_at24_invalid_field_value_asks_repeat(db_session: Session) -> None:
 def test_at26_at27_at30_confirmation_cancel_and_stale_hash(db_session: Session) -> None:
     make_academic_year(db_session)
     _enable_voice(db_session)
-    cls5 = db_session.query(SchoolClass).filter_by(sort_order=5).one()
+    cls5 = db_session.query(SchoolClass).filter_by(class_name="Class 5").one()
     valid_form = VoiceFormState(
         full_name="Ayesha Khan",
         father_name="Salman Khan",
@@ -283,3 +297,118 @@ def test_at29_at31_at32_at33_unknown_stop_fallback_and_future_commands(
     resp = client.post("/api/v1/voice/turn", json={"recognized_text": "Open Dashboard"})
     assert resp.status_code == 403
     assert client.get("/api/v1/classes").status_code == 200
+
+
+@pytest.mark.voice
+def test_module_commands_require_confirmation_and_idle_confirm_is_safe(
+    db_session: Session,
+) -> None:
+    make_academic_year(db_session)
+    _enable_voice(db_session)
+
+    # Idle "Confirm Admission" should not run anything
+    idle_confirm = process_voice_turn(
+        VoiceTurnRequest(recognized_text="Confirm Admission"),
+        Actor(),
+        session=db_session,
+    )
+    assert idle_confirm.state == "error"
+    assert idle_confirm.error_code == "NO_PENDING_CONFIRMATION"
+
+    # Navigation to classes and academic years
+    cls_nav = process_voice_turn(
+        VoiceTurnRequest(recognized_text="Open Classes Page"),
+        Actor(),
+        session=db_session,
+    )
+    assert cls_nav.navigate_to == "/classes"
+    yr_nav = process_voice_turn(
+        VoiceTurnRequest(recognized_text="Open Academic Years Page"),
+        Actor(),
+        session=db_session,
+    )
+    assert yr_nav.navigate_to == "/academic-years"
+
+    # Attendance commands
+    att_start = process_voice_turn(
+        VoiceTurnRequest(recognized_text="Start Student Attendance"),
+        Actor(),
+        session=db_session,
+    )
+    assert att_start.navigate_to == "/attendance/students"
+
+    mark_all = process_voice_turn(
+        VoiceTurnRequest(recognized_text="Mark All Present"),
+        Actor(),
+        session=db_session,
+    )
+    assert mark_all.ui_action == "mark_all_present"
+
+    save_req = process_voice_turn(
+        VoiceTurnRequest(
+            recognized_text="Save Attendance",
+            module_context=VoiceModuleContext(
+                attendance_class_id=4,
+                attendance_date="2026-04-10",
+                attendance_count=12,
+            ),
+        ),
+        Actor(),
+        session=db_session,
+    )
+    assert save_req.state == "awaiting_confirmation"
+    save_cancel = process_voice_turn(
+        VoiceTurnRequest(session_id=save_req.session_id, recognized_text="No"),
+        Actor(),
+        session=db_session,
+    )
+    assert save_cancel.state == "idle"
+
+    # Issue Current Invoice requires explicit confirmation
+    adm = make_student(
+        db_session, full_name="Invoice Voice Kid", class_order=4, monthly_fee="2000.00"
+    )
+    draft = create_invoice_draft(
+        InvoicePreviewRequest(
+            enrollment_id=adm.enrollment.id,
+            invoice_date=date(2026, 4, 10),
+            monthly_fee=MonthlyFeeSelection(month=4, year=2026),
+        ),
+        DEFAULT_CTX,
+        session=db_session,
+    )
+    ctx = VoiceModuleContext(draft_invoice_id=draft.id)
+    issue_req = process_voice_turn(
+        VoiceTurnRequest(recognized_text="Issue Current Invoice", module_context=ctx),
+        Actor(),
+        session=db_session,
+    )
+    assert issue_req.state == "awaiting_confirmation"
+    assert get_invoice_detail(draft.id, session=db_session).status == "draft"
+
+    issue_conf = process_voice_turn(
+        VoiceTurnRequest(
+            session_id=issue_req.session_id,
+            recognized_text="Confirm Issue",
+            module_context=ctx,
+        ),
+        Actor(),
+        session=db_session,
+    )
+    assert issue_conf.state == "completed"
+    assert issue_conf.ui_action == "invoice_issued"
+    assert get_invoice_detail(draft.id, session=db_session).status == "issued"
+
+    # Reports summary commands
+    att_sum = process_voice_turn(
+        VoiceTurnRequest(recognized_text="Show Today's Attendance Summary"),
+        Actor(),
+        session=db_session,
+    )
+    assert att_sum.state == "completed"
+    out_sum = process_voice_turn(
+        VoiceTurnRequest(recognized_text="Show Outstanding Fees"),
+        Actor(),
+        session=db_session,
+    )
+    assert out_sum.navigate_to == "/reports?tab=outstanding"

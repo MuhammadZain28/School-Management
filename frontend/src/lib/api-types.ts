@@ -4,6 +4,74 @@
  */
 
 export interface paths {
+    "/api/v1/auth/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Status */
+        get: operations["get_status_api_v1_auth_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Setup Admin */
+        post: operations["setup_admin_api_v1_auth_setup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login */
+        post: operations["login_api_v1_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Logout */
+        post: operations["logout_api_v1_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -135,7 +203,8 @@ export interface paths {
         /** List Classes */
         get: operations["list_classes_api_v1_classes_get"];
         put?: never;
-        post?: never;
+        /** Create Class */
+        post: operations["create_class_api_v1_classes_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1084,6 +1153,39 @@ export interface components {
             /** End Date */
             end_date?: string | null;
         };
+        /** AdminAuthResponse */
+        AdminAuthResponse: {
+            /** Access Token */
+            access_token: string;
+            /**
+             * Token Type
+             * @default bearer
+             * @constant
+             */
+            token_type: "bearer";
+            /**
+             * Username
+             * @default admin
+             * @constant
+             */
+            username: "admin";
+        };
+        /** AdminLoginRequest */
+        AdminLoginRequest: {
+            /**
+             * Username
+             * @default admin
+             * @constant
+             */
+            username: "admin";
+            /** Password */
+            password: string;
+        };
+        /** AdminSetupRequest */
+        AdminSetupRequest: {
+            /** Password */
+            password: string;
+        };
         /** AdmissionCreateRequest */
         AdmissionCreateRequest: {
             /** Full Name */
@@ -1123,6 +1225,7 @@ export interface components {
              * @default true
              */
             generate_admission_invoice: boolean;
+            books?: components["schemas"]["BookSelectionInput"];
         };
         /** AdmissionCreateResponse */
         AdmissionCreateResponse: {
@@ -1243,6 +1346,13 @@ export interface components {
              * Format: date
              */
             attendance_date: string;
+        };
+        /** AuthStatusResponse */
+        AuthStatusResponse: {
+            /** Setup Required */
+            setup_required: boolean;
+            /** Authenticated */
+            authenticated: boolean;
         };
         /** BackupResult */
         BackupResult: {
@@ -2412,6 +2522,32 @@ export interface components {
              */
             payment_date: string;
         };
+        /** SchoolClassCreate */
+        SchoolClassCreate: {
+            /** Class Name */
+            class_name: string;
+            /** Sort Order */
+            sort_order: number;
+            /**
+             * Monthly Fee
+             * Format: decimal
+             * @default 0.00
+             * @example 1050.00
+             */
+            monthly_fee: string;
+            /**
+             * Admission Fee
+             * Format: decimal
+             * @default 0.00
+             * @example 1050.00
+             */
+            admission_fee: string;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+        };
         /** SchoolClassRead */
         SchoolClassRead: {
             /** Id */
@@ -2420,6 +2556,18 @@ export interface components {
             class_name: string;
             /** Sort Order */
             sort_order: number;
+            /**
+             * Monthly Fee
+             * Format: decimal
+             * @example 1050.00
+             */
+            monthly_fee: string;
+            /**
+             * Admission Fee
+             * Format: decimal
+             * @example 1050.00
+             */
+            admission_fee: string;
             /** Is Active */
             is_active: boolean;
         };
@@ -2427,6 +2575,12 @@ export interface components {
         SchoolClassUpdate: {
             /** Class Name */
             class_name?: string | null;
+            /** Sort Order */
+            sort_order?: number | null;
+            /** Monthly Fee */
+            monthly_fee?: string | null;
+            /** Admission Fee */
+            admission_fee?: string | null;
             /** Is Active */
             is_active?: boolean | null;
         };
@@ -3024,6 +3178,7 @@ export interface components {
              */
             confirmation_method: "button" | "voice";
             form_state?: components["schemas"]["VoiceFormState"] | null;
+            module_context?: components["schemas"]["VoiceModuleContext"] | null;
         };
         /** VoiceConfirmResponse */
         VoiceConfirmResponse: {
@@ -3100,6 +3255,22 @@ export interface components {
              */
             generate_admission_invoice: boolean;
         };
+        /** VoiceModuleContext */
+        VoiceModuleContext: {
+            /** Draft Invoice Id */
+            draft_invoice_id?: number | null;
+            /** Invoice Summary */
+            invoice_summary?: string | null;
+            /** Attendance Class Id */
+            attendance_class_id?: number | null;
+            /** Attendance Date */
+            attendance_date?: string | null;
+            /**
+             * Attendance Count
+             * @default 0
+             */
+            attendance_count: number;
+        };
         /** VoiceSessionCloseResponse */
         VoiceSessionCloseResponse: {
             /**
@@ -3161,6 +3332,7 @@ export interface components {
             /** Active Field */
             active_field?: string | null;
             form_state?: components["schemas"]["VoiceFormState"];
+            module_context?: components["schemas"]["VoiceModuleContext"];
             /**
              * Stt Provider
              * @default web_speech
@@ -3202,6 +3374,8 @@ export interface components {
             /** Target Field */
             target_field?: string | null;
             field_update?: components["schemas"]["FieldUpdateInstruction"] | null;
+            /** Extra Updates */
+            extra_updates?: components["schemas"]["FieldUpdateInstruction"][];
             pending_confirmation?: components["schemas"]["PendingConfirmationInfo"] | null;
             /** Admission Result */
             admission_result?: {
@@ -3217,6 +3391,139 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_status_api_v1_auth_status_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-App-Secret"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setup_admin_api_v1_auth_setup_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-App-Secret"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSetupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAuthResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_api_v1_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-App-Secret"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAuthResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logout_api_v1_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-App-Secret"?: string | null;
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_root_health_get: {
         parameters: {
             query?: never;
@@ -3262,6 +3569,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3293,6 +3601,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3328,6 +3637,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3359,6 +3669,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3394,6 +3705,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3425,6 +3737,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 key: string;
@@ -3462,6 +3775,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3493,6 +3807,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3519,11 +3834,48 @@ export interface operations {
             };
         };
     };
+    create_class_api_v1_classes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-App-Secret"?: string | null;
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchoolClassCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolClassRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_class_api_v1_classes__class_id__patch: {
         parameters: {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 class_id: number;
@@ -3561,6 +3913,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3592,6 +3945,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3627,6 +3981,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 year_id: number;
@@ -3664,6 +4019,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 year_id: number;
@@ -3699,6 +4055,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 target_year_id: number;
@@ -3732,6 +4089,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 target_year_id: number;
@@ -3772,6 +4130,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3803,6 +4162,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3838,6 +4198,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 book_id: number;
@@ -3879,6 +4240,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3910,6 +4272,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -3945,6 +4308,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 pkg_id: number;
@@ -3982,6 +4346,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 pkg_id: number;
@@ -4019,6 +4384,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4056,6 +4422,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 class_id: number;
@@ -4094,6 +4461,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4125,6 +4493,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4160,6 +4529,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 teacher_id: number;
@@ -4193,6 +4563,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 teacher_id: number;
@@ -4230,6 +4601,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 teacher_id: number;
@@ -4267,6 +4639,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 teacher_id: number;
@@ -4300,6 +4673,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4341,6 +4715,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4372,6 +4747,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 student_id: number;
@@ -4405,6 +4781,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 student_id: number;
@@ -4442,6 +4819,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 student_id: number;
@@ -4479,6 +4857,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 student_id: number;
@@ -4512,6 +4891,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 enrollment_id: number;
@@ -4549,6 +4929,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 student_id: number;
@@ -4582,6 +4963,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 student_id: number;
@@ -4617,6 +4999,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4648,6 +5031,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4683,6 +5067,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 fee_type_id: number;
@@ -4720,6 +5105,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4765,6 +5151,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4796,6 +5183,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4831,6 +5219,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 invoice_id: number;
@@ -4864,6 +5253,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 invoice_id: number;
@@ -4901,6 +5291,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 invoice_id: number;
@@ -4934,6 +5325,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 invoice_id: number;
@@ -4971,6 +5363,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5006,6 +5399,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 invoice_id: number;
@@ -5047,6 +5441,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5078,6 +5473,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 payment_id: number;
@@ -5114,6 +5510,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5145,6 +5542,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5182,6 +5580,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5213,6 +5612,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5248,6 +5648,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5284,6 +5685,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5318,6 +5720,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5356,6 +5759,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5393,6 +5797,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5428,6 +5833,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5464,6 +5870,7 @@ export interface operations {
             };
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5495,6 +5902,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5526,6 +5934,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -5561,6 +5970,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 command_id: number;
@@ -5598,6 +6008,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 command_id: number;
@@ -5631,6 +6042,7 @@ export interface operations {
             query?: never;
             header?: {
                 "X-App-Secret"?: string | null;
+                Authorization?: string | null;
             };
             path: {
                 session_id: string;
