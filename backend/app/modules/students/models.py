@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Integer,
     Numeric,
     SmallInteger,
     String,
@@ -69,7 +70,11 @@ class StudentEnrollment(Base):
     __tablename__ = "student_enrollments"
     __table_args__ = (
         UniqueConstraint("student_id", "academic_year_id", name="uq_student_academic_year"),
+        UniqueConstraint(
+            "academic_year_id", "class_id", "roll_number", name="uq_enrollment_class_year_roll"
+        ),
         UniqueConstraint("id", "student_id", name="uq_enrollment_student"),
+        CheckConstraint("roll_number >= 1", name="chk_enrollment_roll_number"),
         CheckConstraint("monthly_fee >= 0", name="chk_monthly_fee"),
         CheckConstraint("admission_fee >= 0", name="chk_admission_fee"),
         CheckConstraint(
@@ -92,6 +97,7 @@ class StudentEnrollment(Base):
         ForeignKey("academic_years.id", name="fk_enrollment_academic_year"),
         nullable=False,
     )
+    roll_number: Mapped[int] = mapped_column(Integer, nullable=False)
     monthly_fee: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False, server_default=text("0")
     )

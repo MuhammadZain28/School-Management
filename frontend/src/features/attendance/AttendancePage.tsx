@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check } from "lucide-react";
+import { BriefcaseBusiness, Check, GraduationCap, User, User2 } from "lucide-react";
 import { useToast } from "../../components/ToastProvider";
 import { ErrorState, FormField, inputClass, LoadingState, PageHeading, Pagination } from "../../components/CrudUI";
 import { getFriendlyErrorMessage } from "../../lib/errors";
@@ -141,12 +141,18 @@ export function AttendancePage({ defaultMode }: { defaultMode?: AttendanceMode }
 
   return (
     <div className="space-y-5">
-      <PageHeading title="Attendance" description="Record and correct daily student or teacher attendance." />
-      <section className="card flex flex-wrap items-end gap-3 p-4 sm:p-5">
-        <div className="flex gap-2" role="group" aria-label="Attendance type">
-          <button type="button" className={`btn px-4 py-2 text-sm ${mode === "students" ? "btn-primary" : "btn-secondary"}`} onClick={() => { setMode("students"); setRosterSearch(""); setPage(1); }}>Students</button>
-          <button type="button" className={`btn px-4 py-2 text-sm ${mode === "teachers" ? "btn-primary" : "btn-secondary"}`} onClick={() => { setMode("teachers"); setRosterSearch(""); setPage(1); }}>Teachers</button>
+      <section className="flex justify-between items-end">
+        <PageHeading title="Attendance" description="Record and correct daily student or teacher attendance." />
+        <div className="bg-bg-card shadow-md p-1 rounded-full flex gap-2" role="group" aria-label="Attendance type">
+          <button type="button" className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm ${mode === "students" ? "btn-primary" : ""}`} onClick={() => { setMode("students"); setRosterSearch(""); setPage(1); }}>
+            <GraduationCap size={18} />Students
+          </button>
+          <button type="button" className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm ${mode === "teachers" ? "btn-primary" : ""}`} onClick={() => { setMode("teachers"); setRosterSearch(""); setPage(1); }}>
+            <BriefcaseBusiness size={18} />Teachers
+          </button>
         </div>
+      </section>
+      <section className="card flex flex-wrap items-end gap-3 p-4">
         {mode === "students" && <FormField label="Class"><select className={`${inputClass} min-w-40`} value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }}><option value="">Select class</option>{classes.data.map((item: Schemas["SchoolClassRead"]) => <option key={item.id} value={item.id}>{item.class_name}</option>)}</select></FormField>}
         <FormField label="Attendance date"><input className={inputClass} type="date" value={date} onChange={(e) => { setDate(e.target.value); setPage(1); }} /></FormField>
         <button type="button" className="btn btn-secondary px-3 py-2 text-sm" disabled={!visibleCount} onClick={() => setRecords((current) => Object.fromEntries(Object.keys(current).map((id) => [id, { ...current[Number(id)], status: "present" as const }])))}>Mark all present</button>
@@ -154,7 +160,7 @@ export function AttendancePage({ defaultMode }: { defaultMode?: AttendanceMode }
       {isLoading ? <LoadingState label="Loading roster..." /> : isError ? <ErrorState label="Unable to load this attendance roster. Check the selected date and try again." /> : mode === "students" && !classId ? (
         <div className="card p-6 text-sm text-text-muted">Choose a class to load its student roster.</div>
       ) : (
-        <section className="card p-4 sm:p-5">
+        <section className="card p-4">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div><h2 className="text-lg font-bold">{mode === "students" ? studentRoster.data?.class_name ?? "Student roster" : "Teacher roster"}</h2><p className="text-xs text-text-muted">{mode === "students" ? studentRoster.data?.year_name : "Active staff"} · {filteredCount === visibleCount ? visibleCount : `${filteredCount} of ${visibleCount}`} record(s)</p></div>
             <button type="button" className="btn btn-primary px-4 py-2 text-sm" disabled={pending || !visibleCount} onClick={() => void saveAttendance()}><Check className="h-4 w-4" />{pending ? "Saving..." : "Save attendance"}</button>

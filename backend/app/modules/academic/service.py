@@ -18,6 +18,7 @@ from app.modules.academic.schemas import (
     SchoolClassUpdate,
 )
 from app.modules.students.models import Student, StudentEnrollment
+from app.modules.students.service import allocate_next_roll_number
 
 
 def list_classes(session: Session | None = None) -> list[SchoolClass]:
@@ -258,7 +259,7 @@ def preview_promotion(
                 StudentEnrollment.status == "active",
                 Student.status == "active",
             )
-            .order_by(SchoolClass.sort_order, Student.full_name)
+            .order_by(SchoolClass.sort_order, StudentEnrollment.roll_number, Student.full_name)
         ).all()
 
         items: list[PromotionPreviewItem] = []
@@ -283,6 +284,7 @@ def preview_promotion(
                     current_class_id=school_class.id,
                     current_class_name=class_by_id[school_class.id].class_name,
                     current_sort_order=school_class.sort_order,
+                    current_roll_number=enrollment.roll_number,
                     current_monthly_fee=enrollment.monthly_fee,
                     proposed_action=proposed_action,
                     proposed_class_id=next_class.id if next_class else None,
@@ -384,11 +386,15 @@ def commit_promotion(
                         message=f"No next class is configured after {current_class.class_name}; use graduate.",
                     )
                 src_enrollment.status = "promoted"
+                roll_number = allocate_next_roll_number(
+                    db, academic_year_id=target_year_id, class_id=dest_class.id
+                )
                 db.add(
                     StudentEnrollment(
                         student_id=student.id,
                         class_id=dest_class.id,
                         academic_year_id=target_year_id,
+                        roll_number=roll_number,
                         monthly_fee=(
                             item.monthly_fee
                             if item.monthly_fee is not None
@@ -407,11 +413,15 @@ def commit_promotion(
                 if dest_class is None:
                     raise NotFoundError(f"Class {dest_class_id} not found.")
                 src_enrollment.status = "completed"
+                roll_number = allocate_next_roll_number(
+                    db, academic_year_id=target_year_id, class_id=dest_class_id
+                )
                 db.add(
                     StudentEnrollment(
                         student_id=student.id,
                         class_id=dest_class_id,
                         academic_year_id=target_year_id,
+                        roll_number=roll_number,
                         monthly_fee=(
                             item.monthly_fee
                             if item.monthly_fee is not None

@@ -58,12 +58,12 @@ export function DashboardPage() {
     {
       name: "Present",
       value: data.today_student_attendance.present,
-      fill: "var(--primary)",
+      fill: "var(--chart-primary)",
     },
     {
       name: "Absent",
       value: data.today_student_attendance.absent,
-      fill: "var(--primary-light)",
+      fill: "transparent",
     },
     {
       name: "Late / Leave",
@@ -76,7 +76,7 @@ export function DashboardPage() {
     {
       name: "Present",
       value: data.today_teacher_attendance.present,
-      fill: "var(--primary)",
+      fill: "var(--bg-primary)",
     },
     {
       name: "Absent",
@@ -100,25 +100,6 @@ export function DashboardPage() {
       </div>
       <section className="grid grid-cols-2 gap-4">
         <div className="grid" aria-label="Dashboard summary">
-          {/* <MetricCard primary={true}
-          label="Active Students"
-          value={String(data.total_active_students)}
-          detail="Current no. of Students"
-          Icon={<GraduationCap />}
-        />
-        <MetricCard
-          label="Active Teachers"
-          value={String(data.total_active_teachers)}
-          detail="Current no. of Teachers"
-          Icon={<BriefcaseBusiness />}
-        /> */}
-          {/* <MetricCard
-            primary
-            label="Collected Fee"
-            value={<MoneyText value={data.fees_collected_this_month} />}
-            detail="Amount of Fee Collected this Month"
-            Icon={<>Rs.</>}
-          /> */}
 
           <div className={`kpi-card kpi-card-primary`}>
             <div className="flex flex-col justify-between border-b-2 border-border-color/40 h-2/3 pb-2">
@@ -156,12 +137,12 @@ export function DashboardPage() {
             <AnalyticsPieChart
               data={studentAttendanceChart}
               label="Student Attendance"
-              detail={`${data.today_student_attendance.present} present / ${data.today_student_attendance.total_marked} marked`}
+              detail={`${data.today_student_attendance.present} Students are present out of ${data.today_student_attendance.total_marked} Students`}
             />
             <AnalyticsPieChart
               data={teacherAttendanceChart}
               label="Teacher Attendance"
-              detail={`${data.today_teacher_attendance.present} present / ${data.today_teacher_attendance.total_marked} marked`}
+              detail={`${data.today_teacher_attendance.present} Teachers are present out of ${data.today_teacher_attendance.total_marked} Teachers`}
             />
           </div>
         </div>

@@ -155,6 +155,7 @@ class InvoiceSummaryRead(BaseModel):
     academic_year_id: int
     year_name: str
     enrollment_id: int
+    roll_number: int | None = None
     invoice_type: InvoiceType
     invoice_date: date
     due_date: date | None

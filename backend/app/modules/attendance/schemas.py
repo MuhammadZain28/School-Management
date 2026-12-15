@@ -10,6 +10,7 @@ class StudentAttendanceRosterItem(BaseModel):
     enrollment_id: int
     student_id: int
     admission_no: str
+    roll_number: int
     full_name: str
     father_name: str
     status: AttendanceStatus | None = None

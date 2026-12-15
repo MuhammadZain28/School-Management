@@ -48,12 +48,12 @@ export const AnalyticsPieChart: React.FC<AnalyticsPieChartProps> = ({
   }
 
   return (
-    <div className="bg-bg-card rounded-md p-4">
-      <div>
+    <div className="bg-bg-card rounded-md p-4 flex flex-col gap-2">
+      <div className="">
         <p className="kpi-label">{label}</p>
         <span className="kpi-detail">{detail}</span>
       </div>
-      <div className="analytics-pie-chart h-full">
+      <div className="analytics-pie-chart flex flex-col gap-2 h-full">
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 w-full">
           {data.map((item) => {
 

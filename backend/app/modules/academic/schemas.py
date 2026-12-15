@@ -84,6 +84,7 @@ class PromotionPreviewItem(BaseModel):
     current_class_id: int
     current_class_name: str
     current_sort_order: int
+    current_roll_number: int
     current_monthly_fee: Money
     proposed_action: PromotionAction
     proposed_class_id: int | None

@@ -37,6 +37,7 @@ class EnrollmentRead(BaseModel):
     class_name: str
     academic_year_id: int
     year_name: str
+    roll_number: int
     monthly_fee: Money
     admission_fee: Money
     enrollment_date: date
@@ -80,6 +81,7 @@ class StudentListItem(BaseModel):
     current_class_name: str | None = None
     current_academic_year_id: int | None = None
     current_year_name: str | None = None
+    current_roll_number: int | None = None
     current_monthly_fee: Money | None = None
 
 

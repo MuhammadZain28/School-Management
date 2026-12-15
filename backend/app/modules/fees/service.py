@@ -896,6 +896,7 @@ def _build_invoice_summary(
     student: Student,
     school_class: SchoolClass,
     year: AcademicYear,
+    roll_number: int | None = None,
 ) -> InvoiceSummaryRead:
     return InvoiceSummaryRead(
         id=inv.id,
@@ -909,6 +910,7 @@ def _build_invoice_summary(
         academic_year_id=year.id,
         year_name=year.year_name,
         enrollment_id=inv.enrollment_id,
+        roll_number=roll_number,
         invoice_type=inv.invoice_type,  # type: ignore[arg-type]
         invoice_date=inv.invoice_date,
         due_date=inv.due_date,
@@ -940,9 +942,11 @@ def get_invoice_detail(invoice_id: int, session: Session | None = None) -> Invoi
         ).first()
         if row is None:
             raise NotFoundError(f"Invoice {invoice_id} not found.")
-        inv, student, _enr, school_class, year = row
+        inv, student, enr, school_class, year = row
         fee_types = {ft.id: ft for ft in db.scalars(select(FeeType)).all()}
-        summary = _build_invoice_summary(inv, student, school_class, year)
+        summary = _build_invoice_summary(
+            inv, student, school_class, year, roll_number=enr.roll_number
+        )
         items = [
             InvoiceItemRead(
                 id=item.id,
@@ -990,7 +994,7 @@ def list_invoices(
 ) -> InvoiceListResponse:
     with unit_of_work(session) as db:
         base_stmt = (
-            select(FeeInvoice, Student, SchoolClass, AcademicYear)
+            select(FeeInvoice, Student, StudentEnrollment, SchoolClass, AcademicYear)
             .join(Student, Student.id == FeeInvoice.student_id)
             .join(StudentEnrollment, StudentEnrollment.id == FeeInvoice.enrollment_id)
             .join(SchoolClass, SchoolClass.id == StudentEnrollment.class_id)
@@ -1040,7 +1044,10 @@ def list_invoices(
         ).all()
 
         return InvoiceListResponse(
-            items=[_build_invoice_summary(inv, st, cls, yr) for inv, st, cls, yr in rows],
+            items=[
+                _build_invoice_summary(inv, st, cls, yr, roll_number=enr.roll_number)
+                for inv, st, enr, cls, yr in rows
+            ],
             total=total,
             page=page,
             page_size=page_size,

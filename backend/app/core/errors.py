@@ -100,6 +100,16 @@ CONSTRAINT_ERROR_MAP: dict[str, tuple[int, str, str]] = {
         "PROMOTION_TARGET_EXISTS",
         "Student already has an enrollment in this academic year.",
     ),
+    "uq_enrollment_class_year_roll": (
+        status.HTTP_409_CONFLICT,
+        "DUPLICATE_ROLL_NUMBER",
+        "Roll number is already assigned in this class for the academic year.",
+    ),
+    "chk_enrollment_roll_number": (
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "VALIDATION_ERROR",
+        "Roll number must be a positive integer starting from 1.",
+    ),
     "uq_monthly_student_invoice": (
         status.HTTP_409_CONFLICT,
         "MONTHLY_INVOICE_EXISTS",

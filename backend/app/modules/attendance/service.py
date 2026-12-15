@@ -77,7 +77,7 @@ def get_student_attendance_roster(
                 StudentEnrollment.status == "active",
                 Student.status == "active",
             )
-            .order_by(Student.full_name.asc())
+            .order_by(StudentEnrollment.roll_number.asc(), Student.full_name.asc())
         ).all()
 
         return StudentAttendanceRosterResponse(
@@ -91,6 +91,7 @@ def get_student_attendance_roster(
                     enrollment_id=enr.id,
                     student_id=st.id,
                     admission_no=st.admission_no,
+                    roll_number=enr.roll_number,
                     full_name=st.full_name,
                     father_name=st.father_name,
                     status=att.status if att else None,  # type: ignore[arg-type]

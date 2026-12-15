@@ -56,31 +56,26 @@ export function VoiceAssistantPanel() {
   return (
     <aside
       aria-label="Voice Assistant"
-      className="no-print fixed bottom-5 right-5 z-50 w-[460px] rounded-2xl border border-border-color bg-bg-card p-5 shadow-lg"
+      className="no-print fixed bottom-5 right-5 z-50 w-115 rounded-2xl bg-bg-card p-5 shadow-md"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border-color pb-3">
-        <div className="flex items-center gap-2.5">
+      <div className="flex items-start justify-between gap-2 border-b border-border-color pb-3">
+        <div className="flex items-start gap-2.5">
           <div
-            className={`flex h-9 w-9 items-center justify-center rounded-full ${
+            className={`flex h-8 w-8 items-center justify-center rounded-full ${
               isListening ? "animate-pulse bg-danger text-text-inverse" : "bg-primary text-text-inverse"
             }`}
           >
             <Volume2 className="h-4 w-4" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-text-main">English Voice Assistant</h2>
-              <span className={`badge ${badge.cls}`}>{badge.label}</span>
-            </div>
-            <p className="text-[11px] text-text-muted">
-              Fixed command catalogue · User-activated · Audio is never stored
-            </p>
+            <p className="text-sm font-bold text-text-main">Voice Assistant</p>
+            <span className={`col-span-2 badge ${badge.cls}`}>{badge.label}</span>
           </div>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap gap-1">
           <button
             type="button"
-            className="btn btn-ghost p-1.5 text-xs"
+            className="btn btn-ghost p-1.5 text-xs place-content-end"
             onClick={() => setShowHelp((v) => !v)}
             aria-label="Toggle supported voice commands"
             title="Supported commands"
@@ -163,7 +158,7 @@ export function VoiceAssistantPanel() {
                 Recognized Speech:
               </span>{" "}
               <span className="font-medium text-text-main">
-                {recognizedText || "—"}
+                {recognizedText || ""}
               </span>
             </div>
             {targetField && (
@@ -176,7 +171,7 @@ export function VoiceAssistantPanel() {
                 </span>
               </div>
             )}
-            <p className="text-sm font-medium text-text-main">{assistantMessage}</p>
+            {/* <p className="text-sm font-medium text-text-main">{assistantMessage}</p> */}
           </div>
 
           {/* Pending action confirmation */}
@@ -215,7 +210,7 @@ export function VoiceAssistantPanel() {
           )}
 
           {/* Command input / fallback */}
-          <form onSubmit={handleManualSubmit} className="flex gap-2">
+          {/* <form onSubmit={handleManualSubmit} className="flex gap-2">
             <input
               type="text"
               className="h-9 flex-1 rounded-lg border border-border-input bg-bg-card px-3 text-xs text-text-main placeholder:text-text-muted focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-border-focus"
@@ -236,7 +231,7 @@ export function VoiceAssistantPanel() {
             >
               <Send className="h-3.5 w-3.5" />
             </button>
-          </form>
+          </form> */}
 
           {/* Supported commands reference */}
           {showHelp && catalogue.data && (

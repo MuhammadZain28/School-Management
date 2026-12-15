@@ -65,42 +65,59 @@ FIELD_PROMPTS: dict[str, str] = {
     "date_of_birth": "Please say date of birth (YYYY-MM-DD or DD Month YYYY).",
     "gender": "Please say gender: male, female, or other.",
     "admission_date": "Please say admission date (YYYY-MM-DD or today).",
-    "class_id": "Please say class from Class 1 to Class 10.",
+    "class_id": "Please say class (PlayGroup, Nursery, Prep, or Class 1 to Class 10).",
     "monthly_fee": "Please say monthly fee amount.",
     "admission_fee": "Please say admission fee amount.",
 }
 
-WORD_TO_CLASS_NUM: dict[str, int] = {
-    "1": 1,
-    "one": 1,
-    "first": 1,
-    "2": 2,
-    "two": 2,
-    "second": 2,
-    "3": 3,
-    "three": 3,
-    "third": 3,
-    "4": 4,
-    "four": 4,
-    "fourth": 4,
-    "5": 5,
-    "five": 5,
-    "fifth": 5,
-    "6": 6,
-    "six": 6,
-    "sixth": 6,
-    "7": 7,
-    "seven": 7,
-    "seventh": 7,
-    "8": 8,
-    "eight": 8,
-    "eighth": 8,
-    "9": 9,
-    "nine": 9,
-    "ninth": 9,
-    "10": 10,
-    "ten": 10,
-    "tenth": 10,
+FIELD_TO_COMMAND_NAME: dict[str, str] = {
+    "full_name": "admission.enter_student_name",
+    "father_name": "admission.enter_father_name",
+    "contact_number": "admission.enter_contact_number",
+    "address": "admission.enter_address",
+    "date_of_birth": "admission.enter_date_of_birth",
+    "gender": "admission.enter_gender",
+    "admission_date": "admission.enter_admission_date",
+    "class_id": "admission.select_class",
+    "monthly_fee": "admission.enter_monthly_fee",
+    "admission_fee": "admission.enter_admission_fee",
+}
+
+WORD_TO_CLASS_SORT_ORDER: dict[str, int] = {
+    "playgroup": 1,
+    "play group": 1,
+    "nursery": 2,
+    "prep": 3,
+    "1": 4,
+    "one": 4,
+    "first": 4,
+    "2": 5,
+    "two": 5,
+    "second": 5,
+    "3": 6,
+    "three": 6,
+    "third": 6,
+    "4": 7,
+    "four": 7,
+    "fourth": 7,
+    "5": 8,
+    "five": 8,
+    "fifth": 8,
+    "6": 9,
+    "six": 9,
+    "sixth": 9,
+    "7": 10,
+    "seven": 10,
+    "seventh": 10,
+    "8": 11,
+    "eight": 11,
+    "eighth": 11,
+    "9": 12,
+    "nine": 12,
+    "ninth": 12,
+    "10": 13,
+    "ten": 13,
+    "tenth": 13,
 }
 
 
@@ -173,18 +190,46 @@ def _parse_amount_input(raw_text: str) -> Decimal | None:
 
 def _parse_class_input(raw_text: str, db: Session) -> tuple[int | None, str | None]:
     norm = normalize_phrase(raw_text)
-    norm = re.sub(r"^(select\s+)?class\s+", "", norm).strip()
-    sort_order = WORD_TO_CLASS_NUM.get(norm)
-    if sort_order is None or not (1 <= sort_order <= 10):
-        return None, "Only Classes 1 through 10 are supported. Please repeat a valid class."
+    norm = re.sub(r"^(select|choose)\s+", "", norm).strip()
+    norm = re.sub(r"^class\s+", "", norm).strip()
+    sort_order = WORD_TO_CLASS_SORT_ORDER.get(norm)
+    if sort_order is None or not (1 <= sort_order <= 13):
+        return (
+            None,
+            "Only PlayGroup, Nursery, Prep, and Classes 1 through 10 are supported. Please repeat a valid class.",
+        )
     cls = db.scalar(
         select(SchoolClass).where(
             SchoolClass.sort_order == sort_order, SchoolClass.is_active.is_(True)
         )
     )
     if cls is None:
-        return None, f"Class {sort_order} is currently inactive."
+        return None, f"{raw_text.strip()} is currently inactive or missing."
     return cls.id, None
+
+
+def _stage_collecting_field(
+    db: Session,
+    *,
+    session_id: uuid.UUID,
+    field_name: str,
+    expires_at: datetime,
+) -> VoiceCommand:
+    cmd = VoiceCommand(
+        session_id=session_id,
+        command_name=FIELD_TO_COMMAND_NAME[field_name],
+        status="collecting",
+        expires_at=expires_at,
+    )
+    db.add(cmd)
+    db.flush()
+    return cmd
+
+
+def _get_adjacent_admission_field(current_field: str | None, step: int = 1) -> str:
+    cur = current_field or ADMISSION_FIELD_ORDER[0]
+    idx = ADMISSION_FIELD_ORDER.index(cur) if cur in ADMISSION_FIELD_ORDER else 0
+    return ADMISSION_FIELD_ORDER[(idx + step) % len(ADMISSION_FIELD_ORDER)]
 
 
 def validate_field_value(field_name: str, raw_text: str, db: Session) -> tuple[Any, str | None]:
@@ -551,6 +596,7 @@ def process_voice_turn(
             )
 
         norm = normalize_phrase(payload.recognized_text)
+        was_collecting_field: str | None = None
 
         # 1. Pending confirmation state
         if open_cmd is not None and open_cmd.status == "awaiting_confirmation":
@@ -710,15 +756,12 @@ def process_voice_turn(
 
         # 2. Collecting field value state (awaiting_input)
         if open_cmd is not None and open_cmd.status == "collecting":
-            # Only explicit stop/cancel/repeat/help interrupt field value capture
+            cmd_def = COMMANDS_BY_NAME.get(open_cmd.command_name or "")
+            cur_field = cmd_def.target_field if cmd_def else None
+            expires_at = now_ts + timedelta(seconds=COMMAND_TTL_SECONDS)
+
             matched_interrupt, _ = match_fixed_command(payload.recognized_text)
-            if matched_interrupt and matched_interrupt.command_name in (
-                "voice.stop_listening",
-                "voice.cancel_task",
-                "admission.cancel_entry",
-                "form.repeat",
-                "voice.help",
-            ):
+            if matched_interrupt is not None:
                 if matched_interrupt.command_name == "form.repeat":
                     _record_turns(
                         db,
@@ -728,20 +771,135 @@ def process_voice_turn(
                         stt_confidence=payload.stt_confidence,
                         audio_ms=payload.audio_ms,
                     )
-                    cmd_def = COMMANDS_BY_NAME.get(open_cmd.command_name or "")
-                    field = cmd_def.target_field if cmd_def else None
                     return VoiceTurnResponse(
                         session_id=vs.id,
                         command_id=open_cmd.id,
                         state="awaiting_input",
                         recognized_text=payload.recognized_text,
                         matched_command="form.repeat",
-                        target_field=field,
+                        target_field=cur_field,
                         assistant_message=FIELD_PROMPTS.get(
-                            field or "", "Please repeat your value."
+                            cur_field or "", "Please repeat your value."
                         ),
                     )
+                if matched_interrupt.command_name == "voice.help":
+                    _record_turns(
+                        db,
+                        session_id=vs.id,
+                        command_id=open_cmd.id,
+                        stt_provider=payload.stt_provider,
+                        stt_confidence=payload.stt_confidence,
+                        audio_ms=payload.audio_ms,
+                    )
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        command_id=open_cmd.id,
+                        state="awaiting_input",
+                        recognized_text=payload.recognized_text,
+                        matched_command="voice.help",
+                        target_field=cur_field,
+                        assistant_message=(
+                            f"Currently filling {cur_field.replace('_', ' ') if cur_field else 'field'}. "
+                            "Speak or type the value, or say 'Next Field', 'Previous Field', 'Submit Admission', or 'Cancel Current Task'."
+                        ),
+                    )
+                if matched_interrupt.command_name in (
+                    "voice.stop_listening",
+                    "voice.cancel_task",
+                    "admission.cancel_entry",
+                ):
+                    open_cmd.status = "cancelled"
+                    _record_turns(
+                        db,
+                        session_id=vs.id,
+                        command_id=open_cmd.id,
+                        stt_provider=payload.stt_provider,
+                        stt_confidence=payload.stt_confidence,
+                        audio_ms=payload.audio_ms,
+                    )
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        command_id=open_cmd.id,
+                        state="idle",
+                        recognized_text=payload.recognized_text,
+                        matched_command=matched_interrupt.command_name,
+                        assistant_message="Current voice entry cancelled.",
+                        ui_action="stop_listening"
+                        if matched_interrupt.command_name == "voice.stop_listening"
+                        else "cancelled",
+                    )
+                # Explicit command spoken while waiting for input (e.g., Next Field, Enter Contact Number, Select Class Five, Submit Admission):
+                # cancel the unfinished single-field command cleanly and handle the new fixed command below.
+                was_collecting_field = cur_field
                 open_cmd.status = "cancelled"
+                db.flush()
+            else:
+                target_field = cur_field
+                if not target_field:
+                    open_cmd.status = "failed"
+                    open_cmd.error_code = "INVALID_STATE"
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        command_id=open_cmd.id,
+                        state="error",
+                        recognized_text=payload.recognized_text,
+                        assistant_message="No target field is active.",
+                        error_code="INVALID_STATE",
+                    )
+
+                parsed_val, err_msg = validate_field_value(target_field, payload.recognized_text, db)
+                if err_msg is not None:
+                    _record_turns(
+                        db,
+                        session_id=vs.id,
+                        command_id=open_cmd.id,
+                        stt_provider=payload.stt_provider,
+                        stt_confidence=payload.stt_confidence,
+                        audio_ms=payload.audio_ms,
+                    )
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        command_id=open_cmd.id,
+                        state="awaiting_input",
+                        recognized_text=payload.recognized_text,
+                        target_field=target_field,
+                        assistant_message=err_msg,
+                        error_code="INVALID_FIELD_VALUE",
+                    )
+
+                open_cmd.status = "executed"
+                open_cmd.executed_at = now_ts
+                extra_updates: list[FieldUpdateInstruction] = []
+                display_val = str(parsed_val)
+                if target_field == "class_id" and isinstance(parsed_val, int):
+                    cls_obj = db.get(SchoolClass, parsed_val)
+                    if cls_obj is not None:
+                        display_val = cls_obj.class_name
+                        extra_updates = [
+                            FieldUpdateInstruction(
+                                field="monthly_fee",
+                                value=f"{quantize_2dp(cls_obj.monthly_fee):.2f}",
+                            ),
+                            FieldUpdateInstruction(
+                                field="admission_fee",
+                                value=f"{quantize_2dp(cls_obj.admission_fee):.2f}",
+                            ),
+                        ]
+
+                next_field: str | None = None
+                next_cmd_id = open_cmd.id
+                if target_field in ADMISSION_FIELD_ORDER:
+                    cur_idx = ADMISSION_FIELD_ORDER.index(target_field)
+                    if cur_idx + 1 < len(ADMISSION_FIELD_ORDER):
+                        next_field = ADMISSION_FIELD_ORDER[cur_idx + 1]
+                        next_cmd = _stage_collecting_field(
+                            db,
+                            session_id=vs.id,
+                            field_name=next_field,
+                            expires_at=expires_at,
+                        )
+                        next_cmd_id = next_cmd.id
+
                 _record_turns(
                     db,
                     session_id=vs.id,
@@ -750,73 +908,37 @@ def process_voice_turn(
                     stt_confidence=payload.stt_confidence,
                     audio_ms=payload.audio_ms,
                 )
+
+                label = target_field.replace("_", " ").title()
+                if next_field is not None:
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        command_id=next_cmd_id,
+                        state="awaiting_input",
+                        recognized_text=payload.recognized_text,
+                        matched_command=open_cmd.command_name,
+                        target_field=next_field,
+                        field_update=FieldUpdateInstruction(field=target_field, value=parsed_val),
+                        extra_updates=extra_updates,
+                        assistant_message=f"{label} entered as {display_val}. Next: {FIELD_PROMPTS[next_field]}",
+                        ui_action="set_field",
+                    )
+
                 return VoiceTurnResponse(
                     session_id=vs.id,
                     command_id=open_cmd.id,
-                    state="idle",
+                    state="completed",
                     recognized_text=payload.recognized_text,
-                    matched_command=matched_interrupt.command_name,
-                    assistant_message="Current voice entry cancelled.",
-                    ui_action="stop_listening"
-                    if matched_interrupt.command_name == "voice.stop_listening"
-                    else "cancelled",
+                    matched_command=open_cmd.command_name,
+                    target_field=None,
+                    field_update=FieldUpdateInstruction(field=target_field, value=parsed_val),
+                    extra_updates=extra_updates,
+                    assistant_message=(
+                        f"{label} entered as {display_val}. All admission fields complete. "
+                        "Say 'Review Admission Form' or 'Submit Admission'."
+                    ),
+                    ui_action="set_field",
                 )
-
-            cmd_def = COMMANDS_BY_NAME.get(open_cmd.command_name or "")
-            target_field = cmd_def.target_field if cmd_def else None
-            if not target_field:
-                open_cmd.status = "failed"
-                open_cmd.error_code = "INVALID_STATE"
-                return VoiceTurnResponse(
-                    session_id=vs.id,
-                    command_id=open_cmd.id,
-                    state="error",
-                    recognized_text=payload.recognized_text,
-                    assistant_message="No target field is active.",
-                    error_code="INVALID_STATE",
-                )
-
-            parsed_val, err_msg = validate_field_value(target_field, payload.recognized_text, db)
-            if err_msg is not None:
-                _record_turns(
-                    db,
-                    session_id=vs.id,
-                    command_id=open_cmd.id,
-                    stt_provider=payload.stt_provider,
-                    stt_confidence=payload.stt_confidence,
-                    audio_ms=payload.audio_ms,
-                )
-                return VoiceTurnResponse(
-                    session_id=vs.id,
-                    command_id=open_cmd.id,
-                    state="awaiting_input",
-                    recognized_text=payload.recognized_text,
-                    target_field=target_field,
-                    assistant_message=err_msg,
-                    error_code="INVALID_FIELD_VALUE",
-                )
-
-            open_cmd.status = "executed"
-            open_cmd.executed_at = now_ts
-            _record_turns(
-                db,
-                session_id=vs.id,
-                command_id=open_cmd.id,
-                stt_provider=payload.stt_provider,
-                stt_confidence=payload.stt_confidence,
-                audio_ms=payload.audio_ms,
-            )
-            return VoiceTurnResponse(
-                session_id=vs.id,
-                command_id=open_cmd.id,
-                state="completed",
-                recognized_text=payload.recognized_text,
-                matched_command=open_cmd.command_name,
-                target_field=target_field,
-                field_update=FieldUpdateInstruction(field=target_field, value=parsed_val),
-                assistant_message=f"{target_field.replace('_', ' ').title()} entered as {parsed_val}.",
-                ui_action="set_field",
-            )
 
         # 3. Idle state -> check stale confirmation phrases, then match fixed command catalogue
         if norm in (
@@ -931,6 +1053,33 @@ def process_voice_turn(
                 stt_confidence=payload.stt_confidence,
                 audio_ms=payload.audio_ms,
             )
+            extras = [
+                FieldUpdateInstruction(
+                    field="monthly_fee", value=f"{quantize_2dp(cls.monthly_fee):.2f}"
+                ),
+                FieldUpdateInstruction(
+                    field="admission_fee", value=f"{quantize_2dp(cls.admission_fee):.2f}"
+                ),
+            ]
+            if was_collecting_field == "class_id":
+                next_cmd = _stage_collecting_field(
+                    db,
+                    session_id=vs.id,
+                    field_name="monthly_fee",
+                    expires_at=expires_at,
+                )
+                return VoiceTurnResponse(
+                    session_id=vs.id,
+                    command_id=next_cmd.id,
+                    state="awaiting_input",
+                    recognized_text=payload.recognized_text,
+                    matched_command=matched.command_name,
+                    target_field="monthly_fee",
+                    field_update=FieldUpdateInstruction(field="class_id", value=cls.id),
+                    extra_updates=extras,
+                    assistant_message=f"Selected {cls.class_name}. Next: {FIELD_PROMPTS['monthly_fee']}",
+                    ui_action="set_field",
+                )
             return VoiceTurnResponse(
                 session_id=vs.id,
                 command_id=cmd.id,
@@ -938,14 +1087,7 @@ def process_voice_turn(
                 recognized_text=payload.recognized_text,
                 matched_command=matched.command_name,
                 field_update=FieldUpdateInstruction(field="class_id", value=cls.id),
-                extra_updates=[
-                    FieldUpdateInstruction(
-                        field="monthly_fee", value=f"{quantize_2dp(cls.monthly_fee):.2f}"
-                    ),
-                    FieldUpdateInstruction(
-                        field="admission_fee", value=f"{quantize_2dp(cls.admission_fee):.2f}"
-                    ),
-                ],
+                extra_updates=extras,
                 assistant_message=f"Selected {cls.class_name}.",
                 ui_action="set_field",
             )
@@ -1158,18 +1300,23 @@ def process_voice_turn(
                 ui_action="review_form",
             )
         if matched.command_name in ("form.next_field", "form.previous_field"):
-            cur = payload.active_field or ADMISSION_FIELD_ORDER[0]
-            idx = ADMISSION_FIELD_ORDER.index(cur) if cur in ADMISSION_FIELD_ORDER else 0
+            cur = was_collecting_field or payload.active_field or ADMISSION_FIELD_ORDER[0]
             step = 1 if matched.command_name == "form.next_field" else -1
-            next_field = ADMISSION_FIELD_ORDER[(idx + step) % len(ADMISSION_FIELD_ORDER)]
+            next_field = _get_adjacent_admission_field(cur, step)
+            next_cmd = _stage_collecting_field(
+                db,
+                session_id=vs.id,
+                field_name=next_field,
+                expires_at=expires_at,
+            )
             return VoiceTurnResponse(
                 session_id=vs.id,
-                command_id=cmd.id,
-                state="completed",
+                command_id=next_cmd.id,
+                state="awaiting_input",
                 recognized_text=payload.recognized_text,
                 matched_command=matched.command_name,
                 target_field=next_field,
-                assistant_message=f"Focused {next_field.replace('_', ' ')}.",
+                assistant_message=f"Moved to {next_field.replace('_', ' ')}. {FIELD_PROMPTS[next_field]}",
                 ui_action="focus_field",
             )
         if matched.command_name == "form.correct_current_field":
