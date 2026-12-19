@@ -744,7 +744,7 @@ The command registry shall implement the commands and behavior listed in `REQUIR
 | --- | --- | --- |
 | Navigation | "Open Dashboard", "Open Student Admission Page", "Open Reports Page" | Navigate to the named supported screen without clearing form data |
 | Admission form | "Start New Admission", "Enter Student Name", "Enter Contact Number", "Select Class", "Enable Admission Fee Invoice", "Review Admission Form" | Start or review the form, request a field value, toggle the admission-invoice option, and populate only the requested field |
-| Field control | "Next Field", "Previous Field", "Clear Current Field", "Correct Current Field" | Move focus or edit the selected field only |
+| Field control | "Next Field", "Previous Field", "Next", "Back", "Clear Current Field", "Correct Current Field" | Move focus or edit the selected field only; navigation stays within admission fields and stops at boundaries |
 | Form lifecycle | "Save Admission Draft", "Submit Admission", "Confirm Admission", "Cancel Admission", "Clear Admission Form" | Save if drafts are supported; require explicit confirmation for submission and full-form clearing; cancellation has no write |
 | General controls | "Repeat That", "Read Current Form", "Stop Listening", "Cancel Current Task", "Help" | Perform only the matching fixed control action |
 | Class selection | "Select PlayGroup", "Select Nursery", "Select Prep", and "Select Class One" through "Select Class Ten" | Select only the matching seeded class; custom class names are not inferred |

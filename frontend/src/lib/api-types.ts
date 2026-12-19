@@ -1685,6 +1685,8 @@ export interface components {
             academic_year_id: number;
             /** Year Name */
             year_name: string;
+            /** Roll Number */
+            roll_number: number;
             /**
              * Monthly Fee
              * Format: decimal
@@ -1877,6 +1879,8 @@ export interface components {
             year_name: string;
             /** Enrollment Id */
             enrollment_id: number;
+            /** Roll Number */
+            roll_number?: number | null;
             /**
              * Invoice Type
              * @enum {string}
@@ -2052,6 +2056,8 @@ export interface components {
             year_name: string;
             /** Enrollment Id */
             enrollment_id: number;
+            /** Roll Number */
+            roll_number?: number | null;
             /**
              * Invoice Type
              * @enum {string}
@@ -2431,6 +2437,8 @@ export interface components {
             current_class_name: string;
             /** Current Sort Order */
             current_sort_order: number;
+            /** Current Roll Number */
+            current_roll_number: number;
             /**
              * Current Monthly Fee
              * Format: decimal
@@ -2714,6 +2722,8 @@ export interface components {
             student_id: number;
             /** Admission No */
             admission_no: string;
+            /** Roll Number */
+            roll_number: number;
             /** Full Name */
             full_name: string;
             /** Father Name */
@@ -2832,6 +2842,8 @@ export interface components {
             current_academic_year_id?: number | null;
             /** Current Year Name */
             current_year_name?: string | null;
+            /** Current Roll Number */
+            current_roll_number?: number | null;
             /** Current Monthly Fee */
             current_monthly_fee?: string | null;
         };

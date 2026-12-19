@@ -1,4 +1,4 @@
-﻿{
+{
   "openapi": "3.1.0",
   "info": {
     "title": "School Management System",
@@ -7804,6 +7804,10 @@
             "type": "string",
             "title": "Year Name"
           },
+          "roll_number": {
+            "type": "integer",
+            "title": "Roll Number"
+          },
           "monthly_fee": {
             "type": "string",
             "format": "decimal",
@@ -7845,6 +7849,7 @@
           "class_name",
           "academic_year_id",
           "year_name",
+          "roll_number",
           "monthly_fee",
           "admission_fee",
           "enrollment_date",
@@ -8251,6 +8256,17 @@
           "enrollment_id": {
             "type": "integer",
             "title": "Enrollment Id"
+          },
+          "roll_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roll Number"
           },
           "invoice_type": {
             "type": "string",
@@ -8802,6 +8818,17 @@
           "enrollment_id": {
             "type": "integer",
             "title": "Enrollment Id"
+          },
+          "roll_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roll Number"
           },
           "invoice_type": {
             "type": "string",
@@ -9862,6 +9889,10 @@
             "type": "integer",
             "title": "Current Sort Order"
           },
+          "current_roll_number": {
+            "type": "integer",
+            "title": "Current Roll Number"
+          },
           "current_monthly_fee": {
             "type": "string",
             "format": "decimal",
@@ -9921,6 +9952,7 @@
           "current_class_id",
           "current_class_name",
           "current_sort_order",
+          "current_roll_number",
           "current_monthly_fee",
           "proposed_action",
           "proposed_class_id",
@@ -10526,6 +10558,10 @@
             "type": "string",
             "title": "Admission No"
           },
+          "roll_number": {
+            "type": "integer",
+            "title": "Roll Number"
+          },
           "full_name": {
             "type": "string",
             "title": "Full Name"
@@ -10568,6 +10604,7 @@
           "enrollment_id",
           "student_id",
           "admission_no",
+          "roll_number",
           "full_name",
           "father_name"
         ],
@@ -10887,6 +10924,17 @@
               }
             ],
             "title": "Current Year Name"
+          },
+          "current_roll_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Roll Number"
           },
           "current_monthly_fee": {
             "anyOf": [

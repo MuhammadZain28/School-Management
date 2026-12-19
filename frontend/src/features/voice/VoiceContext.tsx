@@ -39,14 +39,22 @@ interface SpeechRecognitionInstance {
   abort: () => void;
 }
 
+interface SpeechRecognitionResultAlternativeLike {
+  transcript: string;
+  confidence: number;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  length: number;
+  [altIndex: number]: SpeechRecognitionResultAlternativeLike;
+}
+
 interface SpeechRecognitionEventLike {
+  resultIndex: number;
   results: {
-    [index: number]: {
-      [altIndex: number]: {
-        transcript: string;
-        confidence: number;
-      };
-    };
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
   };
 }
 
@@ -64,6 +72,8 @@ interface VoiceContextValue {
   voiceEnabled: boolean;
   speechAvailable: boolean;
   voiceState: Schemas["VoiceTurnResponse"]["state"];
+  isListening: boolean;
+  interimText: string;
   recognizedText: string;
   assistantMessage: string;
   targetField: string | null;
@@ -108,9 +118,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [voiceState, setVoiceState] = useState<Schemas["VoiceTurnResponse"]["state"]>("idle");
+  const [isListening, setIsListening] = useState(false);
+  const [interimText, setInterimText] = useState("");
   const [recognizedText, setRecognizedText] = useState("");
   const [assistantMessage, setAssistantMessage] = useState(
-    "Click Start Listening or enter a documented English command.",
+    "Click Mic to speak or use keyboard.",
   );
   const [activeField, setActiveField] = useState<string | null>(null);
   const [targetField, setTargetField] = useState<string | null>(null);
@@ -118,6 +130,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     useState<Schemas["PendingConfirmationInfo"] | null>(null);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const keepListeningRef = useRef(false);
+  const restartTimerRef = useRef<number | null>(null);
+  const submitCommandTextRef = useRef<(text: string, confidence?: number) => Promise<void>>(
+    async () => {},
+  );
   const admissionBindingRef = useRef<AdmissionVoiceBinding | null>(null);
   const moduleBindingRef = useRef<ModuleVoiceBinding | null>(null);
   const navigate = useNavigate();
@@ -142,6 +159,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const stopListening = useCallback(() => {
+    keepListeningRef.current = false;
+    if (restartTimerRef.current !== null) {
+      window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
@@ -150,6 +172,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       }
       recognitionRef.current = null;
     }
+    setIsListening(false);
+    setInterimText("");
     setVoiceState((prev: Schemas["VoiceTurnResponse"]["state"]) =>
       prev === "listening" || prev === "recognizing" ? "idle" : prev,
     );
@@ -260,6 +284,98 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
+  useEffect(() => {
+    submitCommandTextRef.current = submitCommandText;
+  }, [submitCommandText]);
+
+  const startRecognitionSession = useCallback(() => {
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor || !keepListeningRef.current) return;
+
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {
+        // Ignore
+      }
+      recognitionRef.current = null;
+    }
+
+    const recognition = new Ctor();
+    recognition.lang = "en-US";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = (event) => {
+      let liveInterim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        const alt = result?.[0];
+        if (!alt?.transcript) continue;
+        if (result.isFinal) {
+          setInterimText("");
+          setRecognizedText(alt.transcript.trim());
+          setVoiceState("recognizing");
+          void submitCommandTextRef.current(alt.transcript, alt.confidence);
+        } else {
+          liveInterim += alt.transcript;
+        }
+      }
+      if (liveInterim) {
+        setInterimText(liveInterim.trim());
+      }
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error === "no-speech" || event.error === "aborted") {
+        // Ignore benign silence/restart events while continuous listening is enabled
+        return;
+      }
+      recognitionRef.current = null;
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        keepListeningRef.current = false;
+        setIsListening(false);
+        setInterimText("");
+        setVoiceState("error");
+        setAssistantMessage(
+          "Microphone access was denied. Grant permission or use mouse and keyboard.",
+        );
+      } else {
+        setVoiceState("error");
+        setAssistantMessage(
+          `Speech recognition error (${event.error}). Repeat or use mouse and keyboard.`,
+        );
+      }
+    };
+
+    recognition.onend = () => {
+      recognitionRef.current = null;
+      setInterimText("");
+      if (keepListeningRef.current) {
+        restartTimerRef.current = window.setTimeout(() => {
+          restartTimerRef.current = null;
+          if (keepListeningRef.current) {
+            startRecognitionSession();
+          }
+        }, 200);
+        return;
+      }
+      setIsListening(false);
+      setVoiceState((prev: Schemas["VoiceTurnResponse"]["state"]) =>
+        prev === "listening" || prev === "recognizing" ? "idle" : prev,
+      );
+    };
+
+    recognitionRef.current = recognition;
+    setIsListening(true);
+    try {
+      recognition.start();
+    } catch {
+      // Handle rapid restart race
+    }
+  }, []);
+
   const startListening = useCallback(() => {
     if (!voiceEnabled) {
       setDrawerOpen(true);
@@ -274,56 +390,18 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       setDrawerOpen(true);
       setVoiceState("error");
       setAssistantMessage(
-        "Speech recognition is unavailable in this environment. You can complete all tasks using mouse and keyboard, or type a fixed command below.",
+        "Speech recognition is unavailable in this environment. Use mouse/keyboard or type a command.",
       );
       return;
     }
 
-    stopListening();
-    const recognition = new Ctor();
-    recognition.lang = "en-US";
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onresult = (event) => {
-      setVoiceState("recognizing");
-      const alt = event.results[0]?.[0];
-      if (!alt?.transcript) {
-        setVoiceState("error");
-        setAssistantMessage("No speech was detected. Please try again.");
-        return;
-      }
-      void submitCommandText(alt.transcript, alt.confidence);
-    };
-
-    recognition.onerror = (event) => {
-      recognitionRef.current = null;
-      setVoiceState("error");
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        setAssistantMessage(
-          "Microphone access was denied. Grant microphone permission or continue using mouse and keyboard.",
-        );
-      } else {
-        setAssistantMessage(
-          `Speech recognition error (${event.error}). You can repeat or use mouse and keyboard.`,
-        );
-      }
-    };
-
-    recognition.onend = () => {
-      recognitionRef.current = null;
-      setVoiceState((prev: Schemas["VoiceTurnResponse"]["state"]) =>
-        prev === "listening" ? "idle" : prev,
-      );
-    };
-
-    recognitionRef.current = recognition;
+    keepListeningRef.current = true;
     setDrawerOpen(true);
+    setInterimText("");
     setVoiceState("listening");
-    setAssistantMessage("Listening for an English voice command...");
-    recognition.start();
-  }, [stopListening, submitCommandText, voiceEnabled]);
+    setAssistantMessage("Listening... Speak a command or value for the active field.");
+    startRecognitionSession();
+  }, [startRecognitionSession, voiceEnabled]);
 
   const confirmPending = useCallback(async () => {
     if (!pendingConfirmation) return;
@@ -381,6 +459,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         voiceEnabled,
         speechAvailable,
         voiceState,
+        isListening,
+        interimText,
         recognizedText,
         assistantMessage,
         targetField,

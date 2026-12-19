@@ -11,9 +11,12 @@ const mockVoice = {
   voiceEnabled: true,
   speechAvailable: true,
   voiceState: "idle",
+  isListening: false,
+  interimText: "",
   recognizedText: "",
-  assistantMessage: "Click Start Listening or enter a documented English command.",
+  assistantMessage: "Click Mic to speak or use keyboard.",
   targetField: null as string | null,
+  activeField: null as string | null,
   pendingConfirmation: null as null | {
     command_id: number;
     command_name: string;
@@ -27,7 +30,6 @@ const mockVoice = {
   confirmPending: vi.fn().mockResolvedValue(undefined),
   cancelPending: vi.fn().mockResolvedValue(undefined),
   setActiveField: vi.fn(),
-  activeField: null,
   registerAdmissionBinding: vi.fn(),
   registerModuleBinding: vi.fn(),
 };
@@ -74,22 +76,41 @@ describe("VoiceAssistantPanel", () => {
     mockVoice.voiceEnabled = true;
     mockVoice.speechAvailable = true;
     mockVoice.voiceState = "idle";
+    mockVoice.isListening = false;
+    mockVoice.interimText = "";
     mockVoice.pendingConfirmation = null;
     mockVoice.recognizedText = "";
     mockVoice.targetField = null;
+    mockVoice.activeField = null;
   });
 
-  it("stays idle until user explicitly activates listening and allows manual command entry", () => {
+  it("stays idle until user activates mic and allows compact manual command entry", () => {
     renderPanel();
     expect(mockVoice.startListening).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /Start Listening/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Start Listening" }));
     expect(mockVoice.startListening).toHaveBeenCalledTimes(1);
 
+    fireEvent.click(screen.getByRole("button", { name: "Toggle command text input" }));
     const input = screen.getByLabelText("Voice command text input");
     fireEvent.change(input, { target: { value: "Open Student Admission Page" } });
     fireEvent.click(screen.getByRole("button", { name: "Run fixed command" }));
     expect(mockVoice.submitCommandText).toHaveBeenCalledWith("Open Student Admission Page", 1.0);
+  });
+
+  it("shows live interim speech text while listening continuously", () => {
+    mockVoice.voiceState = "listening";
+    mockVoice.isListening = true;
+    mockVoice.interimText = "03234416992";
+    mockVoice.targetField = "contact_number";
+
+    renderPanel();
+    expect(screen.getByText("03234416992")).toBeInTheDocument();
+    expect(screen.getByText("contact number")).toBeInTheDocument();
+    expect(screen.getByText(/Listening continuously/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop Listening" }));
+    expect(mockVoice.stopListening).toHaveBeenCalledTimes(1);
   });
 
   it("shows explicit confirmation alertdialog and invokes confirm or cancel only on click", () => {
@@ -112,27 +133,19 @@ describe("VoiceAssistantPanel", () => {
     expect(mockVoice.cancelPending).toHaveBeenCalledTimes(1);
   });
 
-  it("shows listening indicator and stop button when actively listening", () => {
-    mockVoice.voiceState = "listening";
+  it("expands supported fixed English commands popover and runs clicked command", () => {
     renderPanel();
-    const stopBtn = screen.getByRole("button", { name: /Stop Listening/i });
-    fireEvent.click(stopBtn);
-    expect(mockVoice.stopListening).toHaveBeenCalledTimes(1);
-  });
-
-  it("expands supported fixed English commands list and runs clicked command", () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Commands" }));
+    fireEvent.click(screen.getByRole("button", { name: "Toggle supported voice commands" }));
     const cmdBtn = screen.getByText('"Open Student Admission Page"').closest("button");
     expect(cmdBtn).not.toBeNull();
     fireEvent.click(cmdBtn!);
     expect(mockVoice.submitCommandText).toHaveBeenCalledWith("Open Student Admission Page", 1.0);
   });
 
-  it("displays non-blocking disabled banner when voice assistant setting is off", () => {
+  it("displays compact disabled banner when voice assistant setting is off", () => {
     mockVoice.voiceEnabled = false;
     renderPanel();
-    expect(screen.getByText(/Voice Assistant is currently disabled/i)).toBeInTheDocument();
+    expect(screen.getByText(/Voice Assistant is disabled/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Settings" })).toBeInTheDocument();
   });
 });

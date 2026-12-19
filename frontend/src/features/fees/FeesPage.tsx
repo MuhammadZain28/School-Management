@@ -916,6 +916,7 @@ function InvoiceForm({
   const [excludedBookIds, setExcludedBookIds] = useState<number[]>([]);
   const [bookIds, setBookIds] = useState<number[]>([]);
   const [customCharges, setCustomCharges] = useState<CustomChargeRow[]>([]);
+  const [pendingChargeRemoval, setPendingChargeRemoval] = useState<number | null>(null);
   const [notes, setNotes] = useState("");
 
   const [preview, setPreview] = useState<Schemas["InvoicePreviewResponse"] | null>(null);
@@ -1032,6 +1033,7 @@ function InvoiceForm({
   const isPreviewReady = Boolean(preview && previewKey === currentKey && !previewBusy && !previewError);
 
   return (
+    <>
     <form
       ref={formRef}
       className="card space-y-5 p-6"
@@ -1241,7 +1243,7 @@ function InvoiceForm({
                   <button
                     type="button"
                     className="btn btn-ghost p-2 text-danger"
-                    onClick={() => setCustomCharges((prev) => prev.filter((r) => r.id !== row.id))}
+                    onClick={() => setPendingChargeRemoval(row.id)}
                     aria-label="Remove charge line"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -1511,6 +1513,22 @@ function InvoiceForm({
         </div>
       </div>
     </form>
+    <ConfirmDialog
+      open={pendingChargeRemoval !== null}
+      title="Remove charge line?"
+      description="This custom charge will be removed from the invoice."
+      confirmLabel="Remove line"
+      cancelLabel="Keep line"
+      danger
+      onCancel={() => setPendingChargeRemoval(null)}
+      onConfirm={() => {
+        if (pendingChargeRemoval) {
+          setCustomCharges((prev) => prev.filter((row) => row.id !== pendingChargeRemoval));
+        }
+        setPendingChargeRemoval(null);
+      }}
+    />
+    </>
   );
 }
 

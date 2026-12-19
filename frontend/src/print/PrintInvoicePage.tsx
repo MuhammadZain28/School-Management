@@ -72,6 +72,7 @@ export function PrintInvoicePage() {
                 <p><strong>Student:</strong> {inv.student_name}</p>
                 <p><strong>Father:</strong> {inv.father_name}</p>
                 <p><strong>Admission No:</strong> {inv.admission_no}</p>
+                {inv.roll_number != null && <p><strong>Roll No:</strong> {inv.roll_number}</p>}
               </div>
               <div className="text-right">
                 <p><strong>Class:</strong> {inv.class_name} ({inv.year_name})</p>

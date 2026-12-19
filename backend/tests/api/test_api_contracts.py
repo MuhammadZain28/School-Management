@@ -12,7 +12,7 @@ def test_health_and_openapi_endpoints(client: TestClient) -> None:
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "healthy"
-    assert body["schema_revision"] == "0008_module_voice_commands"
+    assert body["schema_revision"] == "0009_student_roll_number"
 
     openapi = client.get("/openapi.json")
     assert openapi.status_code == 200

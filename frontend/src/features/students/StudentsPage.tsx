@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, Controller } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
-import { CheckCircle2, Eye, Plus, Printer, Search, X } from "lucide-react";
+import { CheckCircle2, Eye, Pencil, Plus, Printer, Search, UserCheck, UserMinus, X } from "lucide-react";
 import { z } from "zod";
 import { DataTable, type ColumnDef } from "../../components/DataTable";
 import { EmptyState } from "../../components/EmptyState";
 import { MoneyInput } from "../../components/MoneyInput";
 import { MoneyText } from "../../components/MoneyText";
 import { StatusBadge } from "../../components/StatusBadge";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useToast } from "../../components/ToastProvider";
 import {
   ErrorState,
@@ -68,6 +69,11 @@ export function StudentsPage({ defaultShowAdmission = false }: { defaultShowAdmi
   const [showAdmission, setShowAdmission] = useState(defaultShowAdmission);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [profileId, setProfileId] = useState<number | null>(null);
+  const [pendingStatus, setPendingStatus] = useState<{
+    id: number;
+    name: string;
+    next: "active" | "left";
+  } | null>(null);
   const [lastAdmission, setLastAdmission] = useState<Schemas["AdmissionCreateResponse"] | null>(
     null,
   );
@@ -91,6 +97,16 @@ export function StudentsPage({ defaultShowAdmission = false }: { defaultShowAdmi
   const changeStatus = useChangeStudentStatusAction();
 
   const columns: ColumnDef<Schemas["StudentListItem"]>[] = [
+    {
+      key: "roll",
+      header: "Roll no.",
+      render: (row) =>
+        row.current_roll_number != null ? (
+          <span className="font-mono font-bold text-primary">#{row.current_roll_number}</span>
+        ) : (
+          "—"
+        ),
+    },
     {
       key: "admission",
       header: "Admission no.",
@@ -137,7 +153,7 @@ export function StudentsPage({ defaultShowAdmission = false }: { defaultShowAdmi
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            className="btn btn-secondary px-3 py-1.5 text-xs"
+            className="btn border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs text-sky-700 hover:bg-sky-100"
             onClick={() => {
               setProfileId(row.id);
               setEditingId(null);
@@ -149,22 +165,38 @@ export function StudentsPage({ defaultShowAdmission = false }: { defaultShowAdmi
           </button>
           <button
             type="button"
-            className="btn btn-secondary px-3 py-1.5 text-xs"
+            className="btn border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-700 hover:bg-amber-100"
             onClick={() => {
               setEditingId(row.id);
               setProfileId(null);
               setShowAdmission(false);
             }}
           >
+            <Pencil className="h-3.5 w-3.5" />
             Edit
           </button>
-          {row.status === "active" && (
+          {(row.status === "active" || row.status === "left") && (
             <button
               type="button"
-              className="btn btn-secondary px-3 py-1.5 text-xs"
-              onClick={() => void updateStatus(row.id, "left")}
+              className={
+                row.status === "active"
+                  ? "btn border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-700 hover:bg-rose-100"
+                  : "btn border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-700 hover:bg-emerald-100"
+              }
+              onClick={() =>
+                setPendingStatus({
+                  id: row.id,
+                  name: row.full_name,
+                  next: row.status === "active" ? "left" : "active",
+                })
+              }
             >
-              Mark left
+              {row.status === "active" ? (
+                <UserMinus className="h-3.5 w-3.5" />
+              ) : (
+                <UserCheck className="h-3.5 w-3.5" />
+              )}
+              {row.status === "active" ? "Mark left" : "Mark active"}
             </button>
           )}
         </div>
@@ -172,7 +204,7 @@ export function StudentsPage({ defaultShowAdmission = false }: { defaultShowAdmi
     },
   ];
 
-  async function updateStatus(studentId: number, next: "left") {
+  async function updateStatus(studentId: number, next: "active" | "left") {
     try {
       await changeStatus.mutateAsync({ id: studentId, payload: { status: next } });
       toast.pushToast("success", "Student status updated.");
@@ -199,6 +231,25 @@ export function StudentsPage({ defaultShowAdmission = false }: { defaultShowAdmi
 
   return (
     <div className="space-y-5">
+      <ConfirmDialog
+        open={pendingStatus !== null}
+        title={pendingStatus?.next === "active" ? "Mark student active?" : "Mark student left?"}
+        description={
+          pendingStatus
+            ? `${pendingStatus.name} will be marked ${pendingStatus.next}.`
+            : ""
+        }
+        confirmLabel={pendingStatus?.next === "active" ? "Mark active" : "Mark left"}
+        danger={pendingStatus?.next === "left"}
+        isPending={changeStatus.isPending}
+        onCancel={() => setPendingStatus(null)}
+        onConfirm={() => {
+          if (!pendingStatus) return;
+          void updateStatus(pendingStatus.id, pendingStatus.next).finally(() =>
+            setPendingStatus(null),
+          );
+        }}
+      />
       <PageHeading
         title="Students & Admissions"
         description="Admit students, configure class fees and book purchases, and manage student profiles."
@@ -232,9 +283,9 @@ export function StudentsPage({ defaultShowAdmission = false }: { defaultShowAdmi
                 {lastAdmission.student.admission_no})
               </h2>
               <p className="mt-0.5 text-xs text-text-secondary">
-                Enrolled in {lastAdmission.enrollment.class_name} (
-                {lastAdmission.enrollment.year_name}) · Monthly fee{" "}
-                <MoneyText value={lastAdmission.enrollment.monthly_fee} />
+                Roll No <strong>{lastAdmission.enrollment.roll_number}</strong> · Enrolled in{" "}
+                {lastAdmission.enrollment.class_name} ({lastAdmission.enrollment.year_name}) · Monthly
+                fee <MoneyText value={lastAdmission.enrollment.monthly_fee} />
                 {lastAdmission.invoice
                   ? ` · Invoice ${lastAdmission.invoice.invoice_no} issued for ${formatMoney(lastAdmission.invoice.total_amount)}`
                   : " · No admission invoice generated."}
@@ -352,7 +403,7 @@ export function StudentsPage({ defaultShowAdmission = false }: { defaultShowAdmi
                   setQuery(event.target.value);
                   setPage(1);
                 }}
-                placeholder="Name, father's name, contact, or admission no."
+                placeholder="Name, father's name, contact, roll no., or admission no."
               />
             </div>
           </FormField>
@@ -452,6 +503,7 @@ function AdmissionForm({
   const [packageId, setPackageId] = useState("");
   const [excludedBookIds, setExcludedBookIds] = useState<number[]>([]);
   const [bookIds, setBookIds] = useState<number[]>([]);
+  const [discardOpen, setDiscardOpen] = useState(false);
 
   const bookOptions = useClassBookOptionsQuery(
     selectedClassId ? Number(selectedClassId) : null,
@@ -525,9 +577,21 @@ function AdmissionForm({
         }
         if (extraUpdates) {
           for (const upd of extraUpdates) {
-            form.setValue(upd.field as keyof AdmissionFormValues, String(upd.value ?? ""), {
-              shouldValidate: true,
-            });
+            if (upd.field === "class_id") {
+              form.setValue("class_id", upd.value ? String(upd.value) : "", {
+                shouldValidate: true,
+              });
+              setBookMode("none");
+              setPackageId("");
+              setExcludedBookIds([]);
+              setBookIds([]);
+            } else if (upd.field === "generate_admission_invoice") {
+              form.setValue("generate_admission_invoice", Boolean(upd.value));
+            } else {
+              form.setValue(upd.field as keyof AdmissionFormValues, String(upd.value ?? ""), {
+                shouldValidate: true,
+              });
+            }
           }
         }
       },
@@ -592,6 +656,7 @@ function AdmissionForm({
     : 0;
 
   return (
+    <>
     <form className="card space-y-5 p-6" onSubmit={(e) => void onValidSubmit(e)} noValidate>
       <div className="flex items-center justify-between border-b border-border-color pb-3">
         <div>
@@ -604,7 +669,7 @@ function AdmissionForm({
         <button
           type="button"
           className="btn btn-ghost p-2"
-          onClick={onCancel}
+          onClick={() => setDiscardOpen(true)}
           aria-label="Close admission form"
         >
           <X className="h-4 w-4" />
@@ -997,7 +1062,7 @@ function AdmissionForm({
       </FormSection>
 
       <div className="flex items-center justify-end gap-2 border-t border-border-color pt-4">
-        <button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={onCancel}>
+        <button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={() => setDiscardOpen(true)}>
           Cancel
         </button>
         <button
@@ -1009,6 +1074,20 @@ function AdmissionForm({
         </button>
       </div>
     </form>
+    <ConfirmDialog
+      open={discardOpen}
+      title="Discard admission?"
+      description="Unsaved admission form values will be discarded."
+      confirmLabel="Discard form"
+      cancelLabel="Keep editing"
+      danger
+      onCancel={() => setDiscardOpen(false)}
+      onConfirm={() => {
+        setDiscardOpen(false);
+        onCancel();
+      }}
+    />
+    </>
   );
 }
 
@@ -1113,6 +1192,11 @@ function StudentProfilePanel({
       {tab === "enrollments" && (
         <DataTable<Schemas["EnrollmentRead"]>
           columns={[
+            {
+              key: "roll",
+              header: "Roll No",
+              render: (r) => <span className="font-mono font-bold">#{r.roll_number}</span>,
+            },
             { key: "year", header: "Academic Year", render: (r) => r.year_name },
             { key: "class", header: "Class", render: (r) => r.class_name },
             {
@@ -1201,6 +1285,7 @@ function StudentEditor({
   const [status, setStatus] = useState<Schemas["StudentStatusChangeRequest"]["status"]>("active");
   const [classId, setClassId] = useState("");
   const [monthlyFee, setMonthlyFee] = useState("0.00");
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [fields, setFields] = useState({
     full_name: "",
     father_name: "",
@@ -1243,6 +1328,7 @@ function StudentEditor({
     setFields((current) => ({ ...current, [key]: value }));
 
   return (
+    <>
     <form
       className="card space-y-4 p-6"
       onSubmit={async (event) => {
@@ -1291,7 +1377,7 @@ function StudentEditor({
         <button
           type="button"
           className="btn btn-ghost p-2"
-          onClick={onClose}
+          onClick={() => setDiscardOpen(true)}
           aria-label="Close editor"
         >
           <X className="h-4 w-4" />
@@ -1388,7 +1474,7 @@ function StudentEditor({
         </FormField>
       </div>
       <div className="flex justify-end gap-2">
-        <button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={onClose}>
+        <button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={() => setDiscardOpen(true)}>
           Cancel
         </button>
         <button
@@ -1402,5 +1488,19 @@ function StudentEditor({
         </button>
       </div>
     </form>
+    <ConfirmDialog
+      open={discardOpen}
+      title="Discard student changes?"
+      description="Unsaved changes to this student will be discarded."
+      confirmLabel="Discard changes"
+      cancelLabel="Keep editing"
+      danger
+      onCancel={() => setDiscardOpen(false)}
+      onConfirm={() => {
+        setDiscardOpen(false);
+        onClose();
+      }}
+    />
+    </>
   );
 }

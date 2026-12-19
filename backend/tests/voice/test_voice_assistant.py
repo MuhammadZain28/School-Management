@@ -51,7 +51,8 @@ def test_at22_at25_field_entry_targeted_and_editable(db_session: Session) -> Non
         Actor(),
         session=db_session,
     )
-    assert t2.state == "completed"
+    assert t2.state == "awaiting_input"
+    assert t2.target_field == "father_name"
     assert t2.field_update is not None
     assert t2.field_update.field == "full_name"
     assert t2.field_update.value == "Ali Ahmed"
@@ -70,6 +71,221 @@ def test_at22_at25_field_entry_targeted_and_editable(db_session: Session) -> Non
     )
     assert t4.field_update is not None
     assert t4.field_update.value == "03001234567"
+
+
+@pytest.mark.voice
+def test_contact_number_trailing_punctuation_and_idle_active_field(db_session: Session) -> None:
+    _enable_voice(db_session)
+    # 1. Explicit Enter Contact Number -> spoken with trailing period
+    t1 = process_voice_turn(
+        VoiceTurnRequest(recognized_text="Enter Contact Number"),
+        Actor(),
+        session=db_session,
+    )
+    assert t1.target_field == "contact_number"
+    t2 = process_voice_turn(
+        VoiceTurnRequest(session_id=t1.session_id, recognized_text="03234416992."),
+        Actor(),
+        session=db_session,
+    )
+    assert t2.state == "awaiting_input"
+    assert t2.target_field == "address"
+    assert t2.field_update is not None
+    assert t2.field_update.field == "contact_number"
+    assert t2.field_update.value == "03234416992"
+
+    # 2. Idle state (e.g., user clicked into Contact Number manually on /students/new)
+    t_idle = process_voice_turn(
+        VoiceTurnRequest(
+            recognized_text="0323 441 6992.",
+            current_route="/students/new",
+            active_field="contact_number",
+        ),
+        Actor(),
+        session=db_session,
+    )
+    assert t_idle.state == "awaiting_input"
+    assert t_idle.target_field == "address"
+    assert t_idle.field_update is not None
+    assert t_idle.field_update.field == "contact_number"
+    assert t_idle.field_update.value == "03234416992"
+
+
+def test_per_class_numeric_roll_numbers_start_from_one(db_session: Session) -> None:
+    make_academic_year(db_session)
+    s1 = make_student(db_session, full_name="Class 5 One", class_order=5)
+    s2 = make_student(db_session, full_name="Class 5 Two", class_order=5)
+    s3 = make_student(db_session, full_name="Class 6 One", class_order=6)
+
+    assert s1.enrollment.roll_number == 1
+    assert s2.enrollment.roll_number == 2
+    assert s3.enrollment.roll_number == 1
+
+
+@pytest.mark.voice
+def test_short_aliases_and_multi_field_parsing(db_session: Session) -> None:
+    _enable_voice(db_session)
+
+    # Short aliases enter collecting mode cleanly
+    for phrase, expected_field in (
+        ("Name", "full_name"),
+        ("Father", "father_name"),
+        ("Contact", "contact_number"),
+        ("Address", "address"),
+        ("DOB", "date_of_birth"),
+        ("Gender", "gender"),
+        ("Class", "class_id"),
+        ("Monthly Fee", "monthly_fee"),
+        ("Admission Fee", "admission_fee"),
+    ):
+        res = process_voice_turn(
+            VoiceTurnRequest(recognized_text=phrase),
+            Actor(),
+            session=db_session,
+        )
+        assert res.state == "awaiting_input"
+        assert res.target_field == expected_field
+
+    # Full multi-field utterance
+    multi = process_voice_turn(
+        VoiceTurnRequest(
+            recognized_text="name Ali father Ahmed contact 03230000000 address mirpur"
+        ),
+        Actor(),
+        session=db_session,
+    )
+    assert multi.ui_action == "set_field"
+    assert multi.field_update is not None
+    assert multi.field_update.field == "full_name"
+    assert multi.field_update.value == "Ali"
+    extras = {u.field: u.value for u in multi.extra_updates}
+    assert extras == {
+        "father_name": "Ahmed",
+        "contact_number": "03230000000",
+        "address": "mirpur",
+    }
+    assert multi.state == "awaiting_input"
+    assert multi.target_field == "date_of_birth"
+
+    # Single-field labeled utterance ("name ahmed")
+    single = process_voice_turn(
+        VoiceTurnRequest(recognized_text="name ahmed"),
+        Actor(),
+        session=db_session,
+    )
+    assert single.ui_action == "set_field"
+    assert single.field_update is not None
+    assert single.field_update.field == "full_name"
+    assert single.field_update.value == "ahmed"
+    assert single.state == "awaiting_input"
+    assert single.target_field == "father_name"
+
+    # Class + explicit monthly fee keeps the spoken monthly fee
+    cls_and_fee = process_voice_turn(
+        VoiceTurnRequest(recognized_text="name Sara class five monthly fee 2500"),
+        Actor(),
+        session=db_session,
+    )
+    assert cls_and_fee.field_update is not None
+    assert cls_and_fee.field_update.field == "full_name"
+    assert cls_and_fee.field_update.value == "Sara"
+    cls_extras = {u.field: u.value for u in cls_and_fee.extra_updates}
+    assert "class_id" in cls_extras
+    assert cls_extras["monthly_fee"] == "2500.00"
+    assert "admission_fee" in cls_extras
+
+
+@pytest.mark.voice
+def test_field_entry_auto_advances_and_next_back_stay_in_bounds(db_session: Session) -> None:
+    _enable_voice(db_session)
+    route = "/students/new"
+
+    enter_name = process_voice_turn(
+        VoiceTurnRequest(
+            recognized_text="Enter Student Name",
+            current_route=route,
+        ),
+        Actor(),
+        session=db_session,
+    )
+    entered_name = process_voice_turn(
+        VoiceTurnRequest(
+            session_id=enter_name.session_id,
+            recognized_text="Ali Ahmed",
+            current_route=route,
+            active_field="full_name",
+        ),
+        Actor(),
+        session=db_session,
+    )
+    assert entered_name.state == "awaiting_input"
+    assert entered_name.target_field == "father_name"
+    assert entered_name.field_update is not None
+    assert entered_name.field_update.field == "full_name"
+
+    next_field = process_voice_turn(
+        VoiceTurnRequest(
+            session_id=entered_name.session_id,
+            recognized_text="Next",
+            current_route=route,
+            active_field="father_name",
+        ),
+        Actor(),
+        session=db_session,
+    )
+    assert next_field.target_field == "contact_number"
+
+    back_field = process_voice_turn(
+        VoiceTurnRequest(
+            session_id=next_field.session_id,
+            recognized_text="Back",
+            current_route=route,
+            active_field="contact_number",
+        ),
+        Actor(),
+        session=db_session,
+    )
+    assert back_field.target_field == "father_name"
+
+    first_field = process_voice_turn(
+        VoiceTurnRequest(
+            session_id=back_field.session_id,
+            recognized_text="Previous Field",
+            current_route=route,
+            active_field="father_name",
+        ),
+        Actor(),
+        session=db_session,
+    )
+    assert first_field.target_field == "full_name"
+
+    at_first = process_voice_turn(
+        VoiceTurnRequest(
+            session_id=first_field.session_id,
+            recognized_text="Back",
+            current_route=route,
+            active_field="full_name",
+        ),
+        Actor(),
+        session=db_session,
+    )
+    assert at_first.target_field == "full_name"
+
+
+@pytest.mark.voice
+def test_next_field_requires_admission_page(db_session: Session) -> None:
+    _enable_voice(db_session)
+    res = process_voice_turn(
+        VoiceTurnRequest(
+            recognized_text="Next Field",
+            current_route="/",
+            active_field="full_name",
+        ),
+        Actor(),
+        session=db_session,
+    )
+    assert res.state == "error"
+    assert res.error_code == "FIELD_NAVIGATION_UNAVAILABLE"
 
 
 @pytest.mark.voice

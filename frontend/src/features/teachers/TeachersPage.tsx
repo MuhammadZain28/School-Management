@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Plus, Search, X } from "lucide-react";
+import { Pencil, Plus, Search, X } from "lucide-react";
 import { DataTable, type ColumnDef } from "../../components/DataTable";
 import { EmptyState } from "../../components/EmptyState";
 import { MoneyInput } from "../../components/MoneyInput";
 import { StatusBadge } from "../../components/StatusBadge";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useToast } from "../../components/ToastProvider";
 import {
   ErrorState,
@@ -44,7 +45,7 @@ export function TeachersPage() {
     { key: "salary", header: "Salary", align: "right", render: (row) => formatMoney(row.salary) },
     { key: "joined", header: "Joining date", render: (row) => formatDate(row.joining_date) },
     { key: "status", header: "Status", render: (row) => <StatusBadge status={row.status} /> },
-    { key: "edit", header: "Actions", align: "right", render: (row) => <button type="button" className="btn btn-secondary px-3 py-1.5 text-xs" onClick={() => { setEditingId(row.id); setShowForm(false); }}>Edit</button> },
+    { key: "edit", header: "Actions", align: "right", render: (row) => <button type="button" className="btn border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-700 hover:bg-amber-100" onClick={() => { setEditingId(row.id); setShowForm(false); }}><Pencil className="h-3.5 w-3.5" />Edit</button> },
   ];
 
   if (teachers.isLoading) return <LoadingState label="Loading teacher records..." />;
@@ -85,8 +86,10 @@ function TeacherForm({
   onSubmit: (payload: Schemas["TeacherCreate"]) => Promise<void>;
 }) {
   const [fields, setFields] = useState({ full_name: "", phone: "", email: "", address: "", salary: "0.00", joining_date: todayIsoDate() });
+  const [discardOpen, setDiscardOpen] = useState(false);
   const set = (key: keyof typeof fields, value: string) => setFields((current) => ({ ...current, [key]: value }));
   return (
+    <>
     <form onSubmit={(event) => {
       event.preventDefault();
       void onSubmit({ full_name: fields.full_name.trim(), phone: fields.phone || null, email: fields.email || null, address: fields.address || null, salary: fields.salary, joining_date: fields.joining_date || null });
@@ -94,7 +97,7 @@ function TeacherForm({
       <FormSection
         title="Add teacher"
         description="Teacher number is assigned automatically."
-        actions={<button type="button" className="btn btn-ghost p-2" onClick={onCancel} aria-label="Close form"><X className="h-4 w-4" /></button>}
+        actions={<button type="button" className="btn btn-ghost p-2" onClick={() => setDiscardOpen(true)} aria-label="Close form"><X className="h-4 w-4" /></button>}
       >
         <div className="grid grid-cols-3 gap-3">
           <FormField label="Full name" required><input className={inputClass} required maxLength={150} pattern=".*\S.*" title="Enter at least one non-space character." value={fields.full_name} onChange={(e) => set("full_name", e.target.value)} /></FormField>
@@ -104,9 +107,11 @@ function TeacherForm({
           <FormField label="Joining date"><input className={inputClass} type="date" value={fields.joining_date} onChange={(e) => set("joining_date", e.target.value)} /></FormField>
           <FormField label="Address"><input className={inputClass} value={fields.address} onChange={(e) => set("address", e.target.value)} /></FormField>
         </div>
-        <div className="flex justify-end gap-2"><button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={onCancel}>Cancel</button><button type="submit" className="btn btn-primary px-4 py-2 text-sm" disabled={pending}>{pending ? "Saving..." : "Save teacher"}</button></div>
+        <div className="flex justify-end gap-2"><button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={() => setDiscardOpen(true)}>Cancel</button><button type="submit" className="btn btn-primary px-4 py-2 text-sm" disabled={pending}>{pending ? "Saving..." : "Save teacher"}</button></div>
       </FormSection>
     </form>
+    <ConfirmDialog open={discardOpen} title="Discard teacher form?" description="Unsaved teacher form values will be discarded." confirmLabel="Discard form" cancelLabel="Keep editing" danger onCancel={() => setDiscardOpen(false)} onConfirm={() => { setDiscardOpen(false); onCancel(); }} />
+    </>
   );
 }
 
@@ -117,6 +122,7 @@ function TeacherEditor({ id, onClose, onSaved }: { id: number; onClose: () => vo
   const updateStatus = useUpdateTeacherStatusMutation(id);
   const toast = useToast();
   const [fields, setFields] = useState({ full_name: "", phone: "", email: "", address: "", salary: "", joining_date: "", status: "active" as Schemas["TeacherRead"]["status"] });
+  const [discardOpen, setDiscardOpen] = useState(false);
   useEffect(() => {
     if (!teacher.data) return;
     setFields({ full_name: teacher.data.full_name, phone: teacher.data.phone ?? "", email: teacher.data.email ?? "", address: teacher.data.address ?? "", salary: teacher.data.salary, joining_date: teacher.data.joining_date ?? "", status: teacher.data.status });
@@ -125,6 +131,7 @@ function TeacherEditor({ id, onClose, onSaved }: { id: number; onClose: () => vo
   if (teacher.isError || !teacher.data) return <ErrorState label="Unable to load teacher details. Close the editor and try again." />;
   const set = (key: keyof typeof fields, value: string) => setFields((current) => ({ ...current, [key]: value }));
   return (
+    <>
     <div className="space-y-4">
       <form onSubmit={async (event) => {
         event.preventDefault();
@@ -139,7 +146,7 @@ function TeacherEditor({ id, onClose, onSaved }: { id: number; onClose: () => vo
         <FormSection
           title={`Edit ${teacher.data.teacher_no}`}
           description="Employment status changes are recorded by the backend."
-          actions={<button type="button" className="btn btn-ghost p-2" onClick={onClose} aria-label="Close editor"><X className="h-4 w-4" /></button>}
+          actions={<button type="button" className="btn btn-ghost p-2" onClick={() => setDiscardOpen(true)} aria-label="Close editor"><X className="h-4 w-4" /></button>}
         >
           <div className="grid grid-cols-3 gap-3">
             <FormField label="Full name" required><input className={inputClass} required value={fields.full_name} onChange={(e) => set("full_name", e.target.value)} /></FormField>
@@ -150,7 +157,7 @@ function TeacherEditor({ id, onClose, onSaved }: { id: number; onClose: () => vo
             <FormField label="Employment status"><select className={inputClass} value={fields.status} onChange={(e) => set("status", e.target.value)}><option value="active">Active</option><option value="inactive">Inactive</option><option value="resigned">Resigned</option></select></FormField>
             <FormField label="Address" className="col-span-3"><textarea className={`${inputClass} h-20 py-2`} value={fields.address} onChange={(e) => set("address", e.target.value)} /></FormField>
           </div>
-          <div className="flex justify-end gap-2"><button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={onClose}>Cancel</button><button type="submit" className="btn btn-primary px-4 py-2 text-sm" disabled={update.isPending || updateStatus.isPending}>{update.isPending || updateStatus.isPending ? "Saving..." : "Save changes"}</button></div>
+          <div className="flex justify-end gap-2"><button type="button" className="btn btn-secondary px-4 py-2 text-sm" onClick={() => setDiscardOpen(true)}>Cancel</button><button type="submit" className="btn btn-primary px-4 py-2 text-sm" disabled={update.isPending || updateStatus.isPending}>{update.isPending || updateStatus.isPending ? "Saving..." : "Save changes"}</button></div>
         </FormSection>
       </form>
 
@@ -183,5 +190,7 @@ function TeacherEditor({ id, onClose, onSaved }: { id: number; onClose: () => vo
         )}
       </FormSection>
     </div>
+    <ConfirmDialog open={discardOpen} title="Discard teacher changes?" description="Unsaved changes to this teacher will be discarded." confirmLabel="Discard changes" cancelLabel="Keep editing" danger onCancel={() => setDiscardOpen(false)} onConfirm={() => { setDiscardOpen(false); onClose(); }} />
+    </>
   );
 }

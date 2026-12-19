@@ -53,6 +53,7 @@ export function FormField({
   required = false,
   error,
   hint,
+  highlighted = false,
   children,
   className = "",
 }: {
@@ -60,12 +61,15 @@ export function FormField({
   required?: boolean;
   error?: string;
   hint?: string;
+  highlighted?: boolean;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <label
-      className={`field-wrap rounded-lg transition-all ${className}`}
+      className={`field-wrap rounded-lg transition-all ${
+        highlighted ? "ring-2 ring-primary" : ""
+      } ${className}`}
     >
       <span className="flex items-center gap-1 text-xs font-semibold text-text-main">
         {label}

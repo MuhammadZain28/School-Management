@@ -9,6 +9,7 @@ The School Management System includes a **fixed-command English Voice Assistant*
 - **Fixed English command catalogue only:** Only documented canonical phrases and their explicit aliases in [`backend/app/modules/voice/catalogue.py`](../backend/app/modules/voice/catalogue.py) are accepted.
 - **No open-ended guessing:** Unknown or ambiguous phrases perform no action and ask the operator to repeat or use mouse and keyboard.
 - **Scoped field entry:** Spoken field values are written only to the active or explicitly requested field and run through the exact same validation rules as manual typing. Invalid or low-confidence values ask for clarification instead of guessing.
+- **Automatic field progression:** After a valid spoken value is accepted, the assistant advances to the next admission field and focuses it. `Next Field` and `Previous Field` (or `Next` / `Back`) move explicitly without wrapping past the first or final field.
 - **Explicit confirmation required for consequential actions:** Voice never submits records or performs destructive/financial actions automatically. Consequential commands compute a server-side 64-character SHA-256 `action_hash` bound to the exact pending action and state (`awaiting_confirmation`). Confirming (`Confirm Action` button or `"Confirm"`) executes only that unchanged action; cancelling (`Cancel` / `"No"`) discards it with zero side effects.
 - **Microphone privacy:** Capture starts **only** when the user clicks **Voice Assistant** -> **Start Listening** (or taps mic toggle). The panel shows a visible `Listening` badge, supports immediate **Stop Listening**, never listens continuously in the background, and stores **no audio** or raw transcript history (`store_audio: false`, `store_transcripts: false`).
 - **Full GUI fallback:** Every page, form, and button remains completely usable with mouse and keyboard if speech recognition is unavailable, denied, or turned off in **Settings**.
@@ -54,19 +55,25 @@ The School Management System includes a **fixed-command English Voice Assistant*
 
 ### B. Student Admission Form Commands
 
+Short field names (`Name`, `Father`, `Contact`, `Address`, `DOB`, `Gender`, `Admission Date`, `Class`, `Monthly Fee`, `Admission Fee`) are supported alongside the full phrases. You can also speak **combined single- or multi-field utterances** such as:
+
+- `"name ahmed"` → sets `full_name` and advances to `father_name`
+- `"name Ali father Ahmed contact 03230000000 address mirpur"` → fills all four fields at once and advances to `date_of_birth`
+- `"name Sara class five monthly fee 2500"` → sets name, class (keeping your spoken monthly fee), and fills default admission fee
+
 | Command ID | Canonical Phrase | Supported Aliases | Target Field / Behavior | Confirmation |
 | :--- | :--- | :--- | :--- | :--- |
 | `admission.start_new` | `Start New Admission` | `start new admission`, `new admission form` | Clears draft state cleanly & opens new admission workflow | No |
-| `admission.enter_student_name` | `Enter Student Name` | `enter student name`, `student name`, `fill student name` | Sets active field to `full_name` (`awaiting_input`) | No |
-| `admission.enter_father_name` | `Enter Father's Name` | `enter fathers name`, `enter father name`, `father name`, `fathers name` | Sets active field to `father_name` (`awaiting_input`) | No |
-| `admission.enter_contact_number` | `Enter Contact Number` | `enter contact number`, `enter phone number`, `contact number` | Sets active field to `contact_number` (`awaiting_input`) | No |
-| `admission.enter_address` | `Enter Address` | `enter address`, `fill address` | Sets active field to `address` (`awaiting_input`) | No |
-| `admission.enter_date_of_birth` | `Enter Date of Birth` | `enter date of birth`, `date of birth`, `enter dob` | Sets active field to `date_of_birth` (supports ISO `YYYY-MM-DD` and common English dates) | No |
-| `admission.enter_gender` | `Enter Gender` | `enter gender`, `select gender` | Sets active field to `gender` (`male`, `female`, `other`) | No |
-| `admission.enter_admission_date` | `Enter Admission Date` | `enter admission date`, `admission date` | Sets active field to `admission_date` | No |
-| `admission.select_class` | `Select Class` | `select class`, `enter class`, `choose class` | Prompts for a supported class (`PlayGroup`, `Nursery`, `Prep`, `Class 1`–`10`) | No |
-| `admission.enter_monthly_fee` | `Enter Monthly Fee` | `enter monthly fee`, `monthly fee` | Sets active field to `monthly_fee` (validated non-negative decimal) | No |
-| `admission.enter_admission_fee` | `Enter Admission Fee` | `enter admission fee`, `admission fee` | Sets active field to `admission_fee` (validated non-negative decimal) | No |
+| `admission.enter_student_name` | `Name` | `name`, `full name`, `student name`, `enter name`, `enter student name`, `fill student name` | Sets active field to `full_name` (`awaiting_input`) | No |
+| `admission.enter_father_name` | `Father` | `father`, `fathers name`, `father name`, `enter father`, `enter fathers name`, `enter father name` | Sets active field to `father_name` (`awaiting_input`) | No |
+| `admission.enter_contact_number` | `Contact` | `contact`, `phone`, `mobile`, `number`, `contact number`, `phone number`, `enter contact`, `enter contact number`, `enter phone number` | Sets active field to `contact_number` (`awaiting_input`, strips trailing speech punctuation) | No |
+| `admission.enter_address` | `Address` | `address`, `enter address`, `fill address` | Sets active field to `address` (`awaiting_input`) | No |
+| `admission.enter_date_of_birth` | `Date of Birth` | `dob`, `date of birth`, `enter dob`, `enter date of birth` | Sets active field to `date_of_birth` (supports ISO `YYYY-MM-DD` and common English dates) | No |
+| `admission.enter_gender` | `Gender` | `gender`, `enter gender`, `select gender` | Sets active field to `gender` (`male`, `female`, `other`) | No |
+| `admission.enter_admission_date` | `Admission Date` | `admission date`, `enter admission date` | Sets active field to `admission_date` | No |
+| `admission.select_class` | `Class` | `class`, `select class`, `enter class`, `choose class` | Prompts for a supported class (`PlayGroup`, `Nursery`, `Prep`, `Class 1`–`10`) | No |
+| `admission.enter_monthly_fee` | `Monthly Fee` | `monthly fee`, `enter monthly fee` | Sets active field to `monthly_fee` (validated non-negative decimal) | No |
+| `admission.enter_admission_fee` | `Admission Fee` | `admission fee`, `enter admission fee` | Sets active field to `admission_fee` (validated non-negative decimal) | No |
 | `admission.enable_fee_invoice` | `Enable Admission Fee Invoice` | `enable admission fee invoice`, `enable admission invoice` | Sets `generate_admission_invoice = true` | No |
 | `admission.disable_fee_invoice` | `Disable Admission Fee Invoice` | `disable admission fee invoice`, `disable admission invoice` | Sets `generate_admission_invoice = false` | No |
 | `admission.review_form` | `Review Admission Form` | `review admission form`, `review admission` | Summarizes entered admission fields | No |
@@ -103,8 +110,8 @@ Saying any of these commands sets `class_id` on the Admission form and auto-popu
 
 | Command ID | Canonical Phrase | Supported Aliases | Behavior |
 | :--- | :--- | :--- | :--- |
-| `form.next_field` | `Next Field` | `next field`, `go to next field` | Moves focus to the next supported admission field |
-| `form.previous_field` | `Previous Field` | `previous field`, `go to previous field` | Moves focus to the previous supported admission field |
+| `form.next_field` | `Next Field` | `next field`, `go to next field`, `next`, `go next`, `move next` | Moves focus to the next supported admission field; stops at the final field |
+| `form.previous_field` | `Previous Field` | `previous field`, `go to previous field`, `previous`, `back`, `go back`, `move back` | Moves focus to the previous supported admission field; stops at the first field |
 | `form.repeat` | `Repeat That` | `repeat that`, `repeat` | Repeats the active assistant prompt or confirmation summary |
 | `form.read_current` | `Read Current Form` | `read current form`, `read form` | Reads back filled field values from the current form |
 | `form.correct_current_field` | `Correct Current Field` | `correct current field` | Prompts for a replacement value for the currently active field |

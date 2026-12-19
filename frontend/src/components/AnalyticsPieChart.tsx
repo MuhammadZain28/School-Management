@@ -89,7 +89,7 @@ export const AnalyticsPieChart: React.FC<AnalyticsPieChartProps> = ({
               cornerRadius={6}
               nameKey="name"
               dataKey="value"
-              strokeWidth={2}
+              strokeWidth={0}
             />
             <Tooltip content={renderTooltip} />
           </PieChart>

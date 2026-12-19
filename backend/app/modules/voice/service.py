@@ -158,8 +158,12 @@ def compute_action_hash(command_name: str, payload: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _strip_trailing_punctuation(raw_text: str) -> str:
+    return raw_text.strip().rstrip(".,!?;:")
+
+
 def _parse_date_input(raw_text: str) -> date | None:
-    cleaned = raw_text.strip()
+    cleaned = _strip_trailing_punctuation(raw_text)
     if cleaned.lower() in ("today", "todays date"):
         return clock.today()
     for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"):
@@ -172,7 +176,8 @@ def _parse_date_input(raw_text: str) -> date | None:
 
 def _parse_amount_input(raw_text: str) -> Decimal | None:
     cleaned = (
-        raw_text.lower()
+        _strip_trailing_punctuation(raw_text)
+        .lower()
         .replace("rupees", "")
         .replace("rs.", "")
         .replace("rs", "")
@@ -226,15 +231,220 @@ def _stage_collecting_field(
     return cmd
 
 
+FIELD_LABEL_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"student\s+full\s+name", "full_name"),
+    (r"student\s+name", "full_name"),
+    (r"full\s+name", "full_name"),
+    (r"father'?s?\s+name", "father_name"),
+    (r"contact\s+number", "contact_number"),
+    (r"phone\s+number", "contact_number"),
+    (r"mobile\s+number", "contact_number"),
+    (r"date\s+of\s+birth", "date_of_birth"),
+    (r"admission\s+date", "admission_date"),
+    (r"monthly\s+fee", "monthly_fee"),
+    (r"admission\s+fee", "admission_fee"),
+    (r"father", "father_name"),
+    (r"contact", "contact_number"),
+    (r"phone", "contact_number"),
+    (r"mobile", "contact_number"),
+    (r"address", "address"),
+    (r"dob", "date_of_birth"),
+    (r"gender", "gender"),
+    (r"class", "class_id"),
+    (r"name", "full_name"),
+)
+
+_MULTI_FIELD_RE = re.compile(
+    r"(?:^|(?<=[\s,]))(?P<label>"
+    + "|".join(p for p, _ in FIELD_LABEL_PATTERNS)
+    + r")(?:\s*[:=\-]\s*|\s+is\s+|\s+)",
+    re.IGNORECASE,
+)
+
+
+def _label_to_field_name(label: str) -> str | None:
+    cleaned = re.sub(r"\s+", " ", label.strip().lower())
+    for pattern, field_name in FIELD_LABEL_PATTERNS:
+        if re.fullmatch(pattern, cleaned, re.IGNORECASE):
+            return field_name
+    return None
+
+
+def parse_labeled_admission_fields(raw_text: str) -> list[tuple[str, str]]:
+    """Deterministically parse utterances like 'name Ali father Ahmed contact 03230000000 address mirpur'.
+
+    Only triggers when the text begins with a documented field label followed by a value.
+    Returns an empty list for unlabeled speech or unrelated commands.
+    """
+    text = raw_text.strip()
+    if not text:
+        return []
+    matches = list(_MULTI_FIELD_RE.finditer(text))
+    if not matches or matches[0].start() != 0:
+        return []
+
+    parsed: list[tuple[str, str]] = []
+    for i, match in enumerate(matches):
+        field_name = _label_to_field_name(match.group("label"))
+        if field_name is None:
+            continue
+        val_start = match.end()
+        val_end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        raw_val = text[val_start:val_end].strip().strip(",").strip()
+        if raw_val:
+            parsed.append((field_name, raw_val))
+    return parsed
+
+
+def _apply_labeled_fields(
+    db: Session,
+    *,
+    vs: VoiceSession,
+    payload: VoiceTurnRequest,
+    labeled_pairs: list[tuple[str, str]],
+    now_ts: datetime,
+    expires_at: datetime,
+) -> VoiceTurnResponse:
+    """Validate and apply one or more labeled admission fields, then auto-advance."""
+    valid_updates: list[tuple[str, Any, str]] = []
+    errors: list[str] = []
+    provided_fields: set[str] = set()
+
+    for field_name, raw_val in labeled_pairs:
+        parsed_val, err_msg = validate_field_value(field_name, raw_val, db)
+        if err_msg is not None:
+            errors.append(f"{field_name.replace('_', ' ').title()}: {err_msg}")
+            continue
+        display_val = str(parsed_val)
+        if field_name == "class_id" and isinstance(parsed_val, int):
+            cls_obj = db.get(SchoolClass, parsed_val)
+            if cls_obj is not None:
+                display_val = cls_obj.class_name
+        valid_updates.append((field_name, parsed_val, display_val))
+        provided_fields.add(field_name)
+
+    if not valid_updates:
+        _record_turns(
+            db,
+            session_id=vs.id,
+            command_id=None,
+            stt_provider=payload.stt_provider,
+            stt_confidence=payload.stt_confidence,
+            audio_ms=payload.audio_ms,
+        )
+        return VoiceTurnResponse(
+            session_id=vs.id,
+            state="error",
+            recognized_text=payload.recognized_text,
+            assistant_message=" ".join(errors) or "Could not parse any valid field values.",
+            error_code="INVALID_FIELD_VALUE",
+        )
+
+    first_field, first_val, _ = valid_updates[0]
+    cmd = VoiceCommand(
+        session_id=vs.id,
+        command_name=FIELD_TO_COMMAND_NAME[first_field],
+        status="executed",
+        executed_at=now_ts,
+        expires_at=expires_at,
+    )
+    db.add(cmd)
+    db.flush()
+
+    extra_updates: list[FieldUpdateInstruction] = [
+        FieldUpdateInstruction(field=fname, value=pval) for fname, pval, _ in valid_updates[1:]
+    ]
+
+    # Auto-populate class default fees if class was parsed and fees weren't explicitly spoken
+    for fname, pval, _ in valid_updates:
+        if fname == "class_id" and isinstance(pval, int):
+            cls_obj = db.get(SchoolClass, pval)
+            if cls_obj is not None:
+                if "monthly_fee" not in provided_fields:
+                    extra_updates.append(
+                        FieldUpdateInstruction(
+                            field="monthly_fee",
+                            value=f"{quantize_2dp(cls_obj.monthly_fee):.2f}",
+                        )
+                    )
+                if "admission_fee" not in provided_fields:
+                    extra_updates.append(
+                        FieldUpdateInstruction(
+                            field="admission_fee",
+                            value=f"{quantize_2dp(cls_obj.admission_fee):.2f}",
+                        )
+                    )
+
+    last_field = valid_updates[-1][0]
+    next_field: str | None = None
+    next_cmd_id = cmd.id
+    if last_field in ADMISSION_FIELD_ORDER:
+        cur_idx = ADMISSION_FIELD_ORDER.index(last_field)
+        if cur_idx + 1 < len(ADMISSION_FIELD_ORDER):
+            next_field = ADMISSION_FIELD_ORDER[cur_idx + 1]
+            next_cmd = _stage_collecting_field(
+                db,
+                session_id=vs.id,
+                field_name=next_field,
+                expires_at=expires_at,
+            )
+            next_cmd_id = next_cmd.id
+
+    _record_turns(
+        db,
+        session_id=vs.id,
+        command_id=cmd.id,
+        stt_provider=payload.stt_provider,
+        stt_confidence=payload.stt_confidence,
+        audio_ms=payload.audio_ms,
+    )
+
+    summary_parts = [
+        f"{fname.replace('_', ' ').title()}: {dval}" for fname, _, dval in valid_updates
+    ]
+    msg = "Filled " + ", ".join(summary_parts) + "."
+    if errors:
+        msg += " Needs retry — " + " ".join(errors)
+    if next_field is not None:
+        msg += f" Next: {FIELD_PROMPTS[next_field]}"
+        return VoiceTurnResponse(
+            session_id=vs.id,
+            command_id=next_cmd_id,
+            state="awaiting_input",
+            recognized_text=payload.recognized_text,
+            matched_command=cmd.command_name,
+            target_field=next_field,
+            field_update=FieldUpdateInstruction(field=first_field, value=first_val),
+            extra_updates=extra_updates,
+            assistant_message=msg,
+            ui_action="set_field",
+        )
+
+    msg += " Say 'Review Admission Form' or 'Submit Admission'."
+    return VoiceTurnResponse(
+        session_id=vs.id,
+        command_id=cmd.id,
+        state="completed",
+        recognized_text=payload.recognized_text,
+        matched_command=cmd.command_name,
+        target_field=None,
+        field_update=FieldUpdateInstruction(field=first_field, value=first_val),
+        extra_updates=extra_updates,
+        assistant_message=msg,
+        ui_action="set_field",
+    )
+
+
 def _get_adjacent_admission_field(current_field: str | None, step: int = 1) -> str:
     cur = current_field or ADMISSION_FIELD_ORDER[0]
     idx = ADMISSION_FIELD_ORDER.index(cur) if cur in ADMISSION_FIELD_ORDER else 0
-    return ADMISSION_FIELD_ORDER[(idx + step) % len(ADMISSION_FIELD_ORDER)]
+    next_idx = min(max(idx + step, 0), len(ADMISSION_FIELD_ORDER) - 1)
+    return ADMISSION_FIELD_ORDER[next_idx]
 
 
 def validate_field_value(field_name: str, raw_text: str, db: Session) -> tuple[Any, str | None]:
     """Validate a spoken field value using the same constraints as the GUI form."""
-    val = raw_text.strip()
+    val = _strip_trailing_punctuation(raw_text)
     if field_name in ("full_name", "father_name"):
         if not val or len(val) > 150:
             return None, f"Please say a valid {field_name.replace('_', ' ')} (1 to 150 characters)."
@@ -242,10 +452,10 @@ def validate_field_value(field_name: str, raw_text: str, db: Session) -> tuple[A
 
     if field_name == "contact_number":
         compact = re.sub(r"[\s\-()]", "", val)
-        if not re.fullmatch(r"\+?\d{7,20}", compact) or len(val) > 30:
+        if not re.fullmatch(r"\+?\d{7,20}", compact) or len(compact) > 30:
             return None, "Contact number appears unclear. Please repeat the digits clearly."
-        # Preserve original digits/leading zero formatting
-        return re.sub(r"\s+", "", val), None
+        # Preserve leading zeroes and optional '+' while stripping speech punctuation/spaces
+        return compact, None
 
     if field_name == "address":
         if not val:
@@ -828,12 +1038,24 @@ def process_voice_turn(
                         if matched_interrupt.command_name == "voice.stop_listening"
                         else "cancelled",
                     )
-                # Explicit command spoken while waiting for input (e.g., Next Field, Enter Contact Number, Select Class Five, Submit Admission):
+                # Explicit command spoken while waiting for input (e.g., Next Field, Contact, Select Class Five, Submit Admission):
                 # cancel the unfinished single-field command cleanly and handle the new fixed command below.
                 was_collecting_field = cur_field
                 open_cmd.status = "cancelled"
                 db.flush()
             else:
+                labeled_pairs = parse_labeled_admission_fields(payload.recognized_text)
+                if labeled_pairs:
+                    open_cmd.status = "cancelled"
+                    db.flush()
+                    return _apply_labeled_fields(
+                        db,
+                        vs=vs,
+                        payload=payload,
+                        labeled_pairs=labeled_pairs,
+                        now_ts=now_ts,
+                        expires_at=expires_at,
+                    )
                 target_field = cur_field
                 if not target_field:
                     open_cmd.status = "failed"
@@ -847,7 +1069,9 @@ def process_voice_turn(
                         error_code="INVALID_STATE",
                     )
 
-                parsed_val, err_msg = validate_field_value(target_field, payload.recognized_text, db)
+                parsed_val, err_msg = validate_field_value(
+                    target_field, payload.recognized_text, db
+                )
                 if err_msg is not None:
                     _record_turns(
                         db,
@@ -966,6 +1190,114 @@ def process_voice_turn(
 
         matched, err_code = match_fixed_command(payload.recognized_text)
         if matched is None:
+            # 1. Deterministic labeled single/multi-field entry (e.g., "name Ali father Ahmed contact 03230000000 address mirpur" or "name ahmed")
+            if err_code == "UNKNOWN_COMMAND":
+                labeled_pairs = parse_labeled_admission_fields(payload.recognized_text)
+                if labeled_pairs:
+                    expires_at = now_ts + timedelta(seconds=COMMAND_TTL_SECONDS)
+                    return _apply_labeled_fields(
+                        db,
+                        vs=vs,
+                        payload=payload,
+                        labeled_pairs=labeled_pairs,
+                        now_ts=now_ts,
+                        expires_at=expires_at,
+                    )
+
+            # 2. If the operator has an admission field explicitly focused/selected (e.g., clicked into
+            # Contact Number or returned after a collecting command expired), accept valid field values
+            # scoped strictly to that active field and auto-advance to the next input.
+            if (
+                err_code == "UNKNOWN_COMMAND"
+                and payload.active_field in ADMISSION_FIELD_ORDER
+                and payload.current_route == "/students/new"
+            ):
+                active_field = payload.active_field
+                parsed_val, val_err = validate_field_value(
+                    active_field, payload.recognized_text, db
+                )
+                if val_err is None:
+                    expires_at = now_ts + timedelta(seconds=COMMAND_TTL_SECONDS)
+                    cmd = VoiceCommand(
+                        session_id=vs.id,
+                        command_name=FIELD_TO_COMMAND_NAME[active_field],
+                        status="executed",
+                        executed_at=now_ts,
+                        expires_at=expires_at,
+                    )
+                    db.add(cmd)
+                    db.flush()
+                    extra_updates: list[FieldUpdateInstruction] = []
+                    display_val = str(parsed_val)
+                    if active_field == "class_id" and isinstance(parsed_val, int):
+                        cls_obj = db.get(SchoolClass, parsed_val)
+                        if cls_obj is not None:
+                            display_val = cls_obj.class_name
+                            extra_updates = [
+                                FieldUpdateInstruction(
+                                    field="monthly_fee",
+                                    value=f"{quantize_2dp(cls_obj.monthly_fee):.2f}",
+                                ),
+                                FieldUpdateInstruction(
+                                    field="admission_fee",
+                                    value=f"{quantize_2dp(cls_obj.admission_fee):.2f}",
+                                ),
+                            ]
+                    cur_idx = ADMISSION_FIELD_ORDER.index(active_field)
+                    next_field = (
+                        ADMISSION_FIELD_ORDER[cur_idx + 1]
+                        if cur_idx + 1 < len(ADMISSION_FIELD_ORDER)
+                        else None
+                    )
+                    next_cmd_id = cmd.id
+                    if next_field is not None:
+                        next_cmd = _stage_collecting_field(
+                            db,
+                            session_id=vs.id,
+                            field_name=next_field,
+                            expires_at=expires_at,
+                        )
+                        next_cmd_id = next_cmd.id
+                    _record_turns(
+                        db,
+                        session_id=vs.id,
+                        command_id=cmd.id,
+                        stt_provider=payload.stt_provider,
+                        stt_confidence=payload.stt_confidence,
+                        audio_ms=payload.audio_ms,
+                    )
+                    label = active_field.replace("_", " ").title()
+                    if next_field is not None:
+                        return VoiceTurnResponse(
+                            session_id=vs.id,
+                            command_id=next_cmd_id,
+                            state="awaiting_input",
+                            recognized_text=payload.recognized_text,
+                            matched_command=cmd.command_name,
+                            target_field=next_field,
+                            field_update=FieldUpdateInstruction(
+                                field=active_field, value=parsed_val
+                            ),
+                            extra_updates=extra_updates,
+                            assistant_message=f"{label} entered as {display_val}. Next: {FIELD_PROMPTS[next_field]}",
+                            ui_action="set_field",
+                        )
+                    return VoiceTurnResponse(
+                        session_id=vs.id,
+                        command_id=cmd.id,
+                        state="completed",
+                        recognized_text=payload.recognized_text,
+                        matched_command=cmd.command_name,
+                        target_field=None,
+                        field_update=FieldUpdateInstruction(field=active_field, value=parsed_val),
+                        extra_updates=extra_updates,
+                        assistant_message=(
+                            f"{label} entered as {display_val}. All admission fields complete. "
+                            "Say 'Review Admission Form' or 'Submit Admission'."
+                        ),
+                        ui_action="set_field",
+                    )
+
             _record_turns(
                 db,
                 session_id=vs.id,
@@ -1300,6 +1632,16 @@ def process_voice_turn(
                 ui_action="review_form",
             )
         if matched.command_name in ("form.next_field", "form.previous_field"):
+            if payload.current_route != "/students/new":
+                return VoiceTurnResponse(
+                    session_id=vs.id,
+                    command_id=cmd.id,
+                    state="error",
+                    recognized_text=payload.recognized_text,
+                    matched_command=matched.command_name,
+                    assistant_message="Open the Student Admission page before moving between fields.",
+                    error_code="FIELD_NAVIGATION_UNAVAILABLE",
+                )
             cur = was_collecting_field or payload.active_field or ADMISSION_FIELD_ORDER[0]
             step = 1 if matched.command_name == "form.next_field" else -1
             next_field = _get_adjacent_admission_field(cur, step)

@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import ColumnElement, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.core import clock
@@ -198,7 +198,7 @@ def list_students(
         if q and q.strip():
             stripped_q = q.strip()
             term = f"%{stripped_q}%"
-            search_clauses = [
+            search_clauses: list[ColumnElement[bool]] = [
                 Student.admission_no.ilike(term),
                 Student.full_name.ilike(term),
                 Student.father_name.ilike(term),

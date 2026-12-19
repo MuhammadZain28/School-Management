@@ -20,6 +20,15 @@ import {
 
 const chartTick = { fill: "var(--chart-axis)", fontSize: 11 };
 
+export function formatCollectionMonth(period: string): string {
+  const [year, month] = period.split("-").map(Number);
+  if (!year || !month || month < 1 || month > 12) return period;
+
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short"
+  }).format(new Date(year, month - 1, 1));
+}
+
 export function DashboardPage() {
   const dashboard = useDashboardQuery();
 
@@ -76,7 +85,7 @@ export function DashboardPage() {
     {
       name: "Present",
       value: data.today_teacher_attendance.present,
-      fill: "var(--bg-primary)",
+      fill: "var(--chart-primary)",
     },
     {
       name: "Absent",
@@ -157,13 +166,27 @@ export function DashboardPage() {
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
                   data={data.monthly_collection_series.map((point: Schemas["MonthlyCollectionPoint"]) => ({
+                    month: formatCollectionMonth(point.period),
                     period: point.period,
                     amount: moneyToCents(point.total_collected),
                   }))}
                   margin={{ top: 8, right: 12, bottom: 4, left: 12 }}
                 >
                   <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" />
-                  <XAxis dataKey="period" tick={chartTick} tickLine={false} axisLine={false} />
+                  <XAxis
+                    dataKey="month"
+                    tick={chartTick}
+                    tickLine={false}
+                    axisLine={false}
+                    label={{
+                      value: "Month",
+                      position: "insideBottom",
+                      offset: -2,
+                      fill: "var(--chart-axis)",
+                      fontSize: 11,
+                    }}
+                    height={42}
+                  />
                   <YAxis
                     tick={chartTick}
                     tickLine={false}
@@ -171,6 +194,9 @@ export function DashboardPage() {
                     tickFormatter={(value: number) => formatMoney(String(Math.round(value / 100)))}
                   />
                   <Tooltip
+                    labelFormatter={(_, payload) =>
+                      payload[0]?.payload?.period ?? ""
+                    }
                     formatter={(value) => formatCents(Number(value))}
                     contentStyle={{
                       backgroundColor: "var(--chart-tooltip-bg)",

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { BriefcaseBusiness, Check, GraduationCap, User, User2 } from "lucide-react";
+import { BriefcaseBusiness, Check, GraduationCap } from "lucide-react";
 import { useToast } from "../../components/ToastProvider";
 import { ErrorState, FormField, inputClass, LoadingState, PageHeading, Pagination } from "../../components/CrudUI";
 import { getFriendlyErrorMessage } from "../../lib/errors";
@@ -73,7 +73,11 @@ export function AttendancePage({ defaultMode }: { defaultMode?: AttendanceMode }
   const visibleCount = mode === "students" ? students.length : staff.length;
   const normalizedSearch = rosterSearch.trim().toLocaleLowerCase();
   const filteredStudents = normalizedSearch
-    ? students.filter((row) => `${row.full_name} ${row.admission_no} ${row.father_name}`.toLocaleLowerCase().includes(normalizedSearch))
+    ? students.filter((row) =>
+        `${row.roll_number} ${row.full_name} ${row.admission_no} ${row.father_name}`
+          .toLocaleLowerCase()
+          .includes(normalizedSearch),
+      )
     : students;
   const filteredStaff = normalizedSearch
     ? staff.filter((row) => `${row.full_name} ${row.teacher_no} ${row.phone ?? ""}`.toLocaleLowerCase().includes(normalizedSearch))
@@ -180,7 +184,7 @@ export function AttendancePage({ defaultMode }: { defaultMode?: AttendanceMode }
             </div>
           )}
           {mode === "students" ? students.length === 0 ? <p className="p-5 text-center text-sm text-text-muted">No active students are enrolled in this class.</p> : filteredStudents.length === 0 ? <p className="p-5 text-center text-sm text-text-muted">No students match this search.</p> : (
-            <div className="space-y-2">{visibleStudents.map((row: Schemas["StudentAttendanceRosterItem"]) => <AttendanceRow key={row.enrollment_id} id={row.enrollment_id} primary={`${row.full_name} (${row.admission_no})`} secondary={`Father: ${row.father_name}`} value={records[row.enrollment_id]} onChange={(value) => setRecords((current) => ({ ...current, [row.enrollment_id]: value }))} />)}</div>
+            <div className="space-y-2">{visibleStudents.map((row: Schemas["StudentAttendanceRosterItem"]) => <AttendanceRow key={row.enrollment_id} id={row.enrollment_id} primary={`Roll #${row.roll_number} · ${row.full_name} (${row.admission_no})`} secondary={`Father: ${row.father_name}`} value={records[row.enrollment_id]} onChange={(value) => setRecords((current) => ({ ...current, [row.enrollment_id]: value }))} />)}</div>
           ) : staff.length === 0 ? <p className="p-5 text-center text-sm text-text-muted">No active teachers in this roster.</p> : filteredStaff.length === 0 ? <p className="p-5 text-center text-sm text-text-muted">No teachers match this search.</p> : (
             <div className="space-y-2">{visibleStaff.map((row: Schemas["TeacherAttendanceRosterItem"]) => <AttendanceRow key={row.teacher_id} id={row.teacher_id} primary={`${row.full_name} (${row.teacher_no})`} secondary={row.phone ?? "No phone"} value={records[row.teacher_id]} onChange={(value) => setRecords((current) => ({ ...current, [row.teacher_id]: value }))} />)}</div>
           )}
