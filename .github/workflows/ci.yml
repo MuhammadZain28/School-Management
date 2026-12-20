@@ -52,7 +52,7 @@ jobs:
         with:
           node-version: 22
       - name: Install & check
-        working-directory: School-Management-System
+        working-directory: frontend
         run: |
           npm ci
           npm run typecheck

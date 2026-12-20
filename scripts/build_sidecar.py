@@ -23,7 +23,7 @@ def target_triple() -> str:
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
     backend_dir = root / "backend"
-    tauri_bin_dir = root / "School-Management-System" / "src-tauri" / "binaries"
+    tauri_bin_dir = root / "frontend" / "src-tauri" / "binaries"
     tauri_bin_dir.mkdir(parents=True, exist_ok=True)
 
     triple = target_triple()
@@ -39,7 +39,7 @@ def main() -> int:
         "school-api",
         "--paths",
         str(backend_dir),
-        str(backend_dir / "app" / "main.py"),
+        str(root / "scripts" / "sidecar_entry.py"),
     ]
     print("Running:", " ".join(cmd))
     res = subprocess.run(cmd, cwd=backend_dir, check=False)

@@ -28,3 +28,7 @@ check:
 
 build-sidecar:
     cd backend; uv run python ../scripts/build_sidecar.py
+
+package-desktop:
+    cd backend; uv run python ../scripts/build_sidecar.py
+    cd frontend; npm run tauri -- build

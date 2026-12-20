@@ -121,8 +121,16 @@ WORD_TO_CLASS_SORT_ORDER: dict[str, int] = {
 }
 
 
+ORDINAL_SUFFIX_RE = re.compile(r"\b(\d+)(?:st|nd|rd|th)\b", re.IGNORECASE)
+
+
+def normalize_ordinal_numbers(text: str) -> str:
+    """Convert spoken numeric ordinals such as 28th and 10th to digits."""
+    return ORDINAL_SUFFIX_RE.sub(r"\1", text)
+
+
 def normalize_phrase(text: str) -> str:
-    cleaned = text.lower().strip()
+    cleaned = normalize_ordinal_numbers(text.lower()).strip()
     cleaned = cleaned.replace("'", "").replace("\u2019", "")
     cleaned = re.sub(r"[^a-z0-9\s]", " ", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
@@ -163,7 +171,7 @@ def _strip_trailing_punctuation(raw_text: str) -> str:
 
 
 def _parse_date_input(raw_text: str) -> date | None:
-    cleaned = _strip_trailing_punctuation(raw_text)
+    cleaned = _strip_trailing_punctuation(normalize_ordinal_numbers(raw_text))
     if cleaned.lower() in ("today", "todays date"):
         return clock.today()
     for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"):

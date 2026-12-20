@@ -13,13 +13,39 @@ from app.modules.fees.service import create_invoice_draft, get_invoice_detail
 from app.modules.settings.schemas import VoiceSettingsUpdate
 from app.modules.settings.service import update_voice_settings
 from app.modules.voice.schemas import VoiceFormState, VoiceModuleContext, VoiceTurnRequest
-from app.modules.voice.service import process_voice_turn
+from app.modules.voice.service import normalize_phrase, process_voice_turn, validate_field_value
 from tests.factories import DEFAULT_CTX, make_academic_year, make_student
 
 
 def _enable_voice(db: Session) -> None:
     update_voice_settings(VoiceSettingsUpdate(enabled=True), DEFAULT_CTX, session=db)
     db.commit()
+
+
+@pytest.mark.voice
+def test_numeric_ordinals_are_normalized_for_dates_and_classes(db_session: Session) -> None:
+    assert normalize_phrase("Select Class 10th") == "select class 10"
+
+    dob, dob_error = validate_field_value("date_of_birth", "28th December 2010", db_session)
+    assert dob_error is None
+    assert dob == "2010-12-28"
+
+    class_id, class_error = validate_field_value("class_id", "10th", db_session)
+    assert class_error is None
+    cls = db_session.get(SchoolClass, class_id)
+    assert cls is not None
+    assert cls.sort_order == 13
+
+    _enable_voice(db_session)
+    class_turn = process_voice_turn(
+        VoiceTurnRequest(recognized_text="Select Class 10th"),
+        Actor(),
+        session=db_session,
+    )
+    assert class_turn.state == "completed"
+    assert class_turn.field_update is not None
+    assert class_turn.field_update.field == "class_id"
+    assert class_turn.field_update.value == cls.id
 
 
 @pytest.mark.voice
