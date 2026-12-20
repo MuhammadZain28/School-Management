@@ -19,6 +19,7 @@ import { FeesPage } from "./features/fees/FeesPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { VoiceProvider } from "./features/voice/VoiceContext";
 import { VoiceAssistantPanel } from "./features/voice/VoiceAssistantPanel";
+import { UpdaterCheck } from "./components/UpdaterCheck";
 import { PrintInvoicePage } from "./print/PrintInvoicePage";
 import { PrintReceiptPage } from "./print/PrintReceiptPage";
 import { apiRequest, clearAuthToken, type Schemas } from "./lib/api";
@@ -174,6 +175,7 @@ function AppShell() {
 export default function App() {
   return (
     <ErrorBoundary>
+      <UpdaterCheck />
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
           <BrowserRouter>
