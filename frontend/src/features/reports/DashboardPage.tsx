@@ -21,12 +21,18 @@ import {
 const chartTick = { fill: "var(--chart-axis)", fontSize: 11 };
 
 export function formatCollectionMonth(period: string): string {
-  const [year, month] = period.split("-").map(Number);
-  if (!year || !month || month < 1 || month > 12) return period;
+  const match = /^(\d{4})-(\d{2})$/.exec(period);
+  if (!match) return period;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return period;
 
   return new Intl.DateTimeFormat("en-US", {
-    month: "short"
-  }).format(new Date(year, month - 1, 1));
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, 1)));
 }
 
 export function DashboardPage() {
