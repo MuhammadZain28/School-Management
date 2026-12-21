@@ -43,6 +43,8 @@ postgresql://postgres:postgres@127.0.0.1:5432/SchoolDB
 
 Override it when launching the installed application by setting `SCHOOL_DATABASE_URL`. `SCHOOL_API_SECRET` should be set consistently for both the Tauri process and sidecar. An operator-facing installer cannot safely embed a production database password; for packaged deployments set these values through the Windows environment or deployment policy and restart the application.
 
+The desktop Settings window also provides a **Database** tab for storing the PostgreSQL URL in the application data directory. Saving this value restarts the application so the sidecar starts with the new connection. `SCHOOL_DATABASE_URL` remains the highest-precedence override. Stored runtime configuration is separate from source code and should be protected as it may contain database credentials.
+
 Apply migrations before first use:
 
 ```powershell

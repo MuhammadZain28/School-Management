@@ -1,6 +1,8 @@
-import { useState } from "react";
-import { FolderOpen, Mic } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Database, FolderOpen, Mic, RefreshCw, SlidersHorizontal, ListOrdered, HardDrive } from "lucide-react";
+import { relaunch } from "@tauri-apps/plugin-process";
 import { useToast } from "../../components/ToastProvider";
+import { checkForUpdate, installAvailableUpdate } from "../../components/UpdaterCheck";
 import {
   ErrorState,
   FormField,
@@ -10,7 +12,7 @@ import {
   PageHeading,
 } from "../../components/CrudUI";
 import { getFriendlyErrorMessage } from "../../lib/errors";
-import { openBackupFolder } from "../../lib/tauri";
+import { getDatabaseUrl, openBackupFolder, setDatabaseUrl } from "../../lib/tauri";
 import {
   useNumberSequencesQuery,
   useSettingsQuery,
@@ -20,12 +22,15 @@ import {
   useUpdateVoiceSettingsMutation,
   useVoiceSettingsQuery,
 } from "./api";
+import { useVoiceCatalogueQuery } from "../voice/api";
 import type { Schemas } from "../../lib/api";
 
 export function SettingsPage() {
+  const [activeTab, setActiveTab] = useState("general");
   const settings = useSettingsQuery();
   const voiceSettings = useVoiceSettingsQuery();
   const sequences = useNumberSequencesQuery();
+  const voiceCatalogue = useVoiceCatalogueQuery();
   const update = useUpdateSettingsMutation();
   const updateVoice = useUpdateVoiceSettingsMutation();
   const backup = useTriggerBackupMutation();
@@ -37,108 +42,343 @@ export function SettingsPage() {
     );
 
   const voiceEnabled = voiceSettings.data?.enabled ?? settings.data.voice.enabled;
+  const tabs = [
+    { id: "general", label: "General", icon: SlidersHorizontal },
+    { id: "voice", label: "Voice", icon: Mic },
+    { id: "sequences", label: "Number sequences", icon: ListOrdered },
+    { id: "database", label: "Database", icon: Database },
+    { id: "backup", label: "Backup", icon: HardDrive },
+    { id: "updates", label: "Updates", icon: RefreshCw },
+  ];
 
   return (
     <div className="space-y-5">
       <PageHeading
-        title="Settings & backup"
-        description="Configure school details, attendance rules, printed documents, number sequences, voice assistant, and local backups."
+        title="Settings"
+        description="Configure the application, database connection, voice assistant, and local backups."
       />
-      <SettingsForm
-        key={settings.data.school_profile.name + settings.data.school_timezone}
-        settings={settings.data}
-        pending={update.isPending}
-        onSave={async (payload) => {
-          try {
-            await update.mutateAsync(payload);
-            toast.pushToast("success", "School settings saved.");
-          } catch (error) {
-            toast.pushToast("error", getFriendlyErrorMessage(error));
-          }
-        }}
-      />
+      <div className="flex flex-wrap gap-2 border-b border-border-color pb-3">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              className={`btn px-3 py-2 text-sm ${activeTab === tab.id ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              <Icon className="h-4 w-4" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
 
-      <FormSection
-        title="Voice assistant (Fixed English Command Catalogue)"
-        description="Speech capture stays off until explicitly activated from the header or Voice Assistant panel. Audio and transcripts are never stored."
-      >
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-light text-primary">
-              <Mic className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="font-semibold">
-                Fixed-command voice navigation &amp; admission entry
-              </p>
-              <p className="text-xs text-text-muted">
-                Catalogue: {voiceSettings.data?.command_catalog ?? settings.data.voice.command_catalog}
-                {" · "}Audio stored: No · Consequential actions require confirmation
-              </p>
+      {activeTab === "general" && (
+        <SettingsForm
+          key={settings.data.school_profile.name + settings.data.school_timezone}
+          settings={settings.data}
+          pending={update.isPending}
+          onSave={async (payload) => {
+            try {
+              await update.mutateAsync(payload);
+              toast.pushToast("success", "School settings saved.");
+            } catch (error) {
+              toast.pushToast("error", getFriendlyErrorMessage(error));
+            }
+          }}
+        />
+      )}
+
+      {activeTab === "voice" && (
+        <div className="space-y-5">
+          <FormSection
+            title="Voice assistant (Fixed English Command Catalogue)"
+            description="Speech capture stays off until explicitly activated from the header or Voice Assistant panel. Audio and transcripts are never stored."
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-light text-primary">
+                  <Mic className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="font-semibold">Fixed-command voice navigation &amp; admission entry</p>
+                  <p className="text-xs text-text-muted">
+                    Catalogue: {voiceSettings.data?.command_catalog ?? settings.data.voice.command_catalog}
+                    {" · "}Audio stored: No · Consequential actions require confirmation
+                  </p>
+                </div>
+              </div>
+              <label className="checkbox-field cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={voiceEnabled}
+                  disabled={updateVoice.isPending}
+                  onChange={async (e) => {
+                    try {
+                      await updateVoice.mutateAsync({ enabled: e.target.checked });
+                      toast.pushToast("success", e.target.checked ? "Voice Assistant enabled." : "Voice Assistant disabled.");
+                    } catch (error) {
+                      toast.pushToast("error", getFriendlyErrorMessage(error));
+                    }
+                  }}
+                />
+                {voiceEnabled ? "Enabled" : "Disabled"}
+              </label>
             </div>
-          </div>
-          <label className="checkbox-field cursor-pointer">
-            <input
-              type="checkbox"
-              checked={voiceEnabled}
-              disabled={updateVoice.isPending}
-              onChange={async (e) => {
-                try {
-                  await updateVoice.mutateAsync({ enabled: e.target.checked });
-                  toast.pushToast(
-                    "success",
-                    e.target.checked ? "Voice Assistant enabled." : "Voice Assistant disabled.",
-                  );
-                } catch (error) {
-                  toast.pushToast("error", getFriendlyErrorMessage(error));
-                }
-              }}
-            />
-            {voiceEnabled ? "Enabled" : "Disabled"}
-          </label>
+          </FormSection>
+          <VoiceCommandCatalogueSection
+            catalogue={voiceCatalogue.data}
+            loading={voiceCatalogue.isLoading}
+            error={voiceCatalogue.isError}
+          />
         </div>
-      </FormSection>
+      )}
 
-      {sequences.data && sequences.data.length > 0 && (
+      {activeTab === "sequences" && sequences.data && sequences.data.length > 0 && (
         <NumberSequencesSection sequences={sequences.data} />
       )}
 
-      <FormSection
-        title="Create database backup"
-        description="Write a verified backup to the configured local folder."
-        actions={
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary px-3 py-2 text-sm"
-              onClick={() => void openBackupFolder(settings.data?.backup_folder)}
-            >
-              <FolderOpen className="h-4 w-4" />
-              Open backup folder
-            </button>
+      {activeTab === "database" && <DatabaseSettingsTab />}
+      {activeTab === "updates" && <UpdatesSettingsTab />}
+
+      {activeTab === "backup" && (
+        <FormSection
+          title="Create database backup"
+          description="Write a verified backup to the configured local folder."
+          actions={
+            <div className="flex gap-2">
+              <button type="button" className="btn btn-secondary px-3 py-2 text-sm" onClick={() => void openBackupFolder(settings.data?.backup_folder)}>
+                <FolderOpen className="h-4 w-4" />
+                Open backup folder
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary px-4 py-2 text-sm"
+                disabled={backup.isPending}
+                onClick={async () => {
+                  try {
+                    const result = await backup.mutateAsync();
+                    toast.pushToast("success", `Backup created: ${result.filename}`);
+                  } catch (error) {
+                    toast.pushToast("error", getFriendlyErrorMessage(error));
+                  }
+                }}
+              >
+                {backup.isPending ? "Creating backup..." : "Create backup"}
+              </button>
+            </div>
+          }
+        >
+          <p className="text-sm text-text-secondary">
+            Target folder: <code className="font-mono text-xs">{settings.data.backup_folder}</code>
+          </p>
+        </FormSection>
+      )}
+    </div>
+  );
+}
+
+function DatabaseSettingsTab() {
+  const [databaseUrl, setDatabaseUrlValue] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const toast = useToast();
+
+  useEffect(() => {
+    void getDatabaseUrl()
+      .then(setDatabaseUrlValue)
+      .catch((error) => toast.pushToast("error", getFriendlyErrorMessage(error)))
+      .finally(() => setLoading(false));
+  }, [toast]);
+
+  return (
+    <FormSection
+      title="Database connection"
+      description="Set the PostgreSQL connection used by the desktop backend. The application must restart after saving."
+    >
+      {loading ? (
+        <LoadingState label="Loading database configuration..." />
+      ) : (
+        <form
+          className="space-y-3"
+          onSubmit={async (event) => {
+            event.preventDefault();
+          }}
+        >
+          <FormField label="PostgreSQL connection URL" required>
+            <input
+              className={inputClass}
+              required
+              value={databaseUrl}
+              onChange={(event) => setDatabaseUrlValue(event.target.value)}
+              placeholder="postgresql://user:password@host:5432/database"
+            />
+          </FormField>
+          <p className="text-xs text-text-muted">
+            Environment variable SCHOOL_DATABASE_URL takes precedence over this setting.
+          </p>
+          <div className="flex justify-end">
             <button
               type="button"
               className="btn btn-primary px-4 py-2 text-sm"
-              disabled={backup.isPending}
+              disabled={saving || !databaseUrl.trim()}
               onClick={async () => {
+                setSaving(true);
                 try {
-                  const result = await backup.mutateAsync();
-                  toast.pushToast("success", `Backup created: ${result.filename}`);
+                  await setDatabaseUrl(databaseUrl);
+                  toast.pushToast("success", "Database connection saved. Restarting...");
+                  await relaunch();
                 } catch (error) {
                   toast.pushToast("error", getFriendlyErrorMessage(error));
+                } finally {
+                  setSaving(false);
                 }
               }}
             >
-              {backup.isPending ? "Creating backup..." : "Create backup"}
+              {saving ? "Saving..." : "Save & restart"}
             </button>
           </div>
-        }
-      >
-        <p className="text-sm text-text-secondary">
-          Target folder: <code className="font-mono text-xs">{settings.data.backup_folder}</code>
-        </p>
-      </FormSection>
-    </div>
+        </form>
+      )}
+    </FormSection>
+  );
+}
+
+const VOICE_GROUP_LABELS: Record<string, string> = {
+  navigation: "Navigation",
+  admission: "Student admission",
+  class: "Class selection",
+  form: "Form and session controls",
+  voice: "Voice controls",
+  attendance: "Attendance",
+  fees: "Fees",
+  reports: "Reports",
+};
+
+function VoiceCommandCatalogueSection({
+  catalogue,
+  loading,
+  error,
+}: {
+  catalogue?: Schemas["VoiceCommandCatalogItem"][];
+  loading: boolean;
+  error: boolean;
+}) {
+  if (loading) return <LoadingState label="Loading voice commands..." />;
+  if (error) return <ErrorState label="Unable to load the voice command catalogue." />;
+
+  const groups = new Map<string, Schemas["VoiceCommandCatalogItem"][]>();
+  for (const item of catalogue ?? []) {
+    const items = groups.get(item.group) ?? [];
+    items.push(item);
+    groups.set(item.group, items);
+  }
+
+  return (
+    <FormSection
+      title="Supported voice commands"
+      description="Fixed canonical phrases recognized by the Voice Assistant."
+    >
+      {groups.size === 0 ? (
+        <p className="text-sm text-text-muted">No voice commands are available.</p>
+      ) : (
+        <div className="max-h-[34rem] space-y-5 overflow-y-auto pe-2">
+          {[...groups.entries()].map(([group, items]) => (
+            <section key={group} className="space-y-2">
+              <h3 className="text-sm font-bold uppercase tracking-wide text-text-muted">
+                {VOICE_GROUP_LABELS[group] ?? group}
+              </h3>
+              <div className="divide-y divide-border-color rounded-lg border border-border-color">
+                {items.map((item) => (
+                  <details key={item.command_name} className="group px-3 py-2">
+                    <summary className="cursor-pointer list-none">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-primary">"{item.canonical_phrase}"</p>
+                          <p className="text-xs text-text-secondary">{item.description}</p>
+                        </div>
+                        {item.requires_confirmation && (
+                          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800">
+                            Confirmation required
+                          </span>
+                        )}
+                      </div>
+                    </summary>
+                    {item.aliases.length > 0 && (
+                      <p className="mt-2 text-xs text-text-muted">
+                        <span className="font-semibold">Aliases:</span>{" "}
+                        {item.aliases.map((alias) => `"${alias}"`).join(", ")}
+                      </p>
+                    )}
+                  </details>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </FormSection>
+  );
+}
+
+function UpdatesSettingsTab() {
+  const [checking, setChecking] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const [status, setStatus] = useState("Updates have not been checked in Settings.");
+  const toast = useToast();
+
+  return (
+    <FormSection
+      title="Application updates"
+      description="Check the configured GitHub release channel for signed desktop updates."
+      actions={
+        <button
+          type="button"
+          className="btn btn-secondary px-3 py-2 text-sm"
+          disabled={checking || installing}
+          onClick={async () => {
+            setChecking(true);
+            try {
+              const result = await checkForUpdate();
+              setStatus(result.available ? `Version ${result.version} is available.` : "This application is up to date.");
+            } catch (error) {
+              const message = getFriendlyErrorMessage(error);
+              setStatus(message);
+              toast.pushToast("error", message);
+            } finally {
+              setChecking(false);
+            }
+          }}
+        >
+          <RefreshCw className={`h-4 w-4 ${checking ? "animate-spin" : ""}`} />
+          {checking ? "Checking..." : "Check for updates"}
+        </button>
+      }
+    >
+      <div className="space-y-3">
+        <p className="text-sm text-text-secondary">{status}</p>
+        <button
+          type="button"
+          className="btn btn-primary px-4 py-2 text-sm"
+          disabled={checking || installing}
+          onClick={async () => {
+            if (!window.confirm("Download and install the available update now?")) return;
+            setInstalling(true);
+            try {
+              await installAvailableUpdate();
+            } catch (error) {
+              const message = getFriendlyErrorMessage(error);
+              setStatus(message);
+              toast.pushToast("error", message);
+              setInstalling(false);
+            }
+          }}
+        >
+          {installing ? "Installing..." : "Download & install update"}
+        </button>
+      </div>
+    </FormSection>
   );
 }
 

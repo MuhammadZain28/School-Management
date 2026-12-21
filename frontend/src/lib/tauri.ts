@@ -48,3 +48,17 @@ export async function openBackupFolder(folder?: string): Promise<void> {
     await invoke("open_backup_folder", { folder: folder ?? null });
   }
 }
+
+export async function getDatabaseUrl(): Promise<string> {
+  if (isTauriRuntime()) {
+    return await invoke<string>("get_database_url");
+  }
+  return "";
+}
+
+export async function setDatabaseUrl(databaseUrl: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    throw new Error("Database connection settings can only be changed in the desktop application.");
+  }
+  await invoke("set_database_url", { databaseUrl });
+}

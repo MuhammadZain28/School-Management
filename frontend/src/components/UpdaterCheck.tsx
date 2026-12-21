@@ -4,6 +4,24 @@ import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 
+export async function checkForUpdate(): Promise<{ available: boolean; version?: string }> {
+  if (!isTauri()) {
+    throw new Error("Updates can only be checked from the desktop application.");
+  }
+  const update = await check();
+  return update ? { available: true, version: update.version } : { available: false };
+}
+
+export async function installAvailableUpdate(): Promise<void> {
+  if (!isTauri()) {
+    throw new Error("Updates can only be installed from the desktop application.");
+  }
+  const update = await check();
+  if (!update) return;
+  await update.downloadAndInstall();
+  await relaunch();
+}
+
 export function UpdaterCheck() {
   useEffect(() => {
     if (!isTauri()) return;

@@ -1,22 +1,19 @@
-
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::Manager;
-use tauri_plugin_shell::process::CommandEvent;
 use tauri_plugin_shell::ShellExt;
+use tauri_plugin_shell::process::CommandEvent;
 
 // ==========================================
 // PRODUCTION CONFIGURATION
 // ==========================================
 
-const SCHOOL_DATABASE_URL: &str =
-    "postgresql://postgres:adb172@localhost:5432/SchoolDB";
+const DEFAULT_SCHOOL_DATABASE_URL: &str = "postgresql://postgres:adb172@localhost:5432/SchoolDB";
+const RUNTIME_CONFIG_FILE: &str = "runtime-config.json";
 
-const SCHOOL_API_URL: &str =
-    "http://127.0.0.1:8000";
+const SCHOOL_API_URL: &str = "http://127.0.0.1:8000";
 
-const SCHOOL_API_SECRET: &str =
-    "CHANGE_THIS_TO_A_LONG_RANDOM_SECRET";
+const SCHOOL_API_SECRET: &str = "CHANGE_THIS_TO_A_LONG_RANDOM_SECRET";
 
 // ==========================================
 
@@ -55,11 +52,68 @@ fn get_app_info(app: tauri::AppHandle) -> AppInfo {
     }
 }
 
+fn runtime_config_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(data_dir.join(RUNTIME_CONFIG_FILE))
+}
+
+fn stored_database_url(app: &tauri::AppHandle) -> Option<String> {
+    let path = runtime_config_path(app).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    value
+        .get("database_url")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn active_database_url(app: &tauri::AppHandle) -> String {
+    std::env::var("SCHOOL_DATABASE_URL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| stored_database_url(app))
+        .unwrap_or_else(|| DEFAULT_SCHOOL_DATABASE_URL.to_string())
+}
+
 #[tauri::command]
-fn open_backup_folder(
-    app: tauri::AppHandle,
-    folder: Option<String>,
-) -> Result<(), String> {
+fn get_database_url(app: tauri::AppHandle) -> Result<String, String> {
+    Ok(active_database_url(&app))
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn set_database_url(app: tauri::AppHandle, database_url: String) -> Result<(), String> {
+    let database_url = database_url.trim();
+    if database_url.is_empty()
+        || !(database_url.starts_with("postgresql://")
+            || database_url.starts_with("postgresql+psycopg://"))
+    {
+        return Err("Enter a valid PostgreSQL connection URL.".to_string());
+    }
+
+    let path = runtime_config_path(&app)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut config = match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes)
+            .unwrap_or_else(|_| serde_json::json!({})),
+        Err(_) => serde_json::json!({}),
+    };
+    if !config.is_object() {
+        config = serde_json::json!({});
+    }
+    config["database_url"] = serde_json::Value::String(database_url.to_string());
+    std::fs::write(
+        path,
+        serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_backup_folder(app: tauri::AppHandle, folder: Option<String>) -> Result<(), String> {
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
 
     let target = match folder {
@@ -72,15 +126,11 @@ fn open_backup_folder(
 
     std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
 
-    tauri_plugin_opener::open_path(target, None::<&str>)
-        .map_err(|e| e.to_string())
+    tauri_plugin_opener::open_path(target, None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn log_app_error(
-    app: tauri::AppHandle,
-    message: String,
-) -> Result<(), String> {
+fn log_app_error(app: tauri::AppHandle, message: String) -> Result<(), String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let log_dir = dir.join("logs");
 
@@ -97,11 +147,7 @@ fn log_app_error(
     writeln!(file, "{message}").map_err(|e| e.to_string())
 }
 
-fn append_backend_log(
-    app: &tauri::AppHandle,
-    stream: &str,
-    data: &[u8],
-) {
+fn append_backend_log(app: &tauri::AppHandle, stream: &str, data: &[u8]) {
     if let Ok(dir) = app.path().app_data_dir() {
         let log_dir = dir.join("logs");
         let _ = std::fs::create_dir_all(&log_dir);
@@ -133,18 +179,14 @@ pub fn run() {
                 .app_data_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
 
-            let database_url = SCHOOL_DATABASE_URL.to_string();
+            let database_url = active_database_url(&app_handle);
             let api_secret = SCHOOL_API_SECRET.to_string();
 
             tauri::async_runtime::spawn(async move {
                 let sidecar = match app_handle.shell().sidecar("school-api") {
                     Ok(command) => command,
                     Err(error) => {
-                        append_backend_log(
-                            &app_handle,
-                            "startup",
-                            error.to_string().as_bytes(),
-                        );
+                        append_backend_log(&app_handle, "startup", error.to_string().as_bytes());
                         return;
                     }
                 };
@@ -157,11 +199,7 @@ pub fn run() {
                 let (mut receiver, _child) = match sidecar.spawn() {
                     Ok(process) => process,
                     Err(error) => {
-                        append_backend_log(
-                            &app_handle,
-                            "startup",
-                            error.to_string().as_bytes(),
-                        );
+                        append_backend_log(&app_handle, "startup", error.to_string().as_bytes());
                         return;
                     }
                 };
@@ -175,21 +213,14 @@ pub fn run() {
                             append_backend_log(&app_handle, "stderr", &data);
                         }
                         CommandEvent::Error(error) => {
-                            append_backend_log(
-                                &app_handle,
-                                "error",
-                                error.as_bytes(),
-                            );
+                            append_backend_log(&app_handle, "error", error.as_bytes());
                         }
                         CommandEvent::Terminated(payload) => {
                             append_backend_log(
                                 &app_handle,
                                 "terminated",
-                                format!(
-                                    "code={:?} signal={:?}",
-                                    payload.code,
-                                    payload.signal
-                                ).as_bytes(),
+                                format!("code={:?} signal={:?}", payload.code, payload.signal)
+                                    .as_bytes(),
                             );
                             break;
                         }
@@ -204,7 +235,9 @@ pub fn run() {
             get_backend_url,
             get_app_info,
             open_backup_folder,
-            log_app_error
+            log_app_error,
+            get_database_url,
+            set_database_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
