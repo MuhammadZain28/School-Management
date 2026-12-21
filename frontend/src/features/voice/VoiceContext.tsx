@@ -114,6 +114,10 @@ const EMPTY_FORM_STATE: Schemas["VoiceFormState"] = {
   generate_admission_invoice: true,
 };
 
+const EMPTY_MODULE_CONTEXT: Schemas["VoiceModuleContext"] = {
+  attendance_count: 0,
+};
+
 export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -252,7 +256,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       setVoiceState("matching");
       try {
         const formState = admissionBindingRef.current?.getFormState() ?? EMPTY_FORM_STATE;
-        const moduleContext = moduleBindingRef.current?.getModuleContext() ?? {};
+        const moduleContext = moduleBindingRef.current?.getModuleContext() ?? EMPTY_MODULE_CONTEXT;
         const res = await turnMutation.mutateAsync({
           session_id: sessionId,
           recognized_text: cleaned,
@@ -407,7 +411,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     if (!pendingConfirmation) return;
     try {
       const formState = admissionBindingRef.current?.getFormState() ?? EMPTY_FORM_STATE;
-      const moduleContext = moduleBindingRef.current?.getModuleContext() ?? {};
+      const moduleContext = moduleBindingRef.current?.getModuleContext() ?? EMPTY_MODULE_CONTEXT;
       const res = await confirmMutation.mutateAsync({
         commandId: pendingConfirmation.command_id,
         payload: {
