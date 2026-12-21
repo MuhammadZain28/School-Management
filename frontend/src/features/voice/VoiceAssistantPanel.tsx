@@ -144,11 +144,11 @@ export function VoiceAssistantPanel() {
       {voiceEnabled && (showTextInput || !speechAvailable) && (
         <form
           onSubmit={handleManualSubmit}
-          className="flex w-[440px] items-center gap-2 rounded-full border border-border-color bg-bg-card px-3 py-1.5 shadow-lg"
+          className="flex w-[440px] items-center gap-2 rounded-sm border border-border-color bg-bg-card px-3 py-1.5 shadow-lg"
         >
           <input
             type="text"
-            className="h-7 flex-1 bg-transparent px-1 text-xs text-text-main placeholder:text-text-muted focus:outline-none"
+            className="h-7 min-w-0 flex-1 rounded-sm border border-border-input bg-bg-card px-2 text-xs text-text-main placeholder:text-text-muted focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-border-focus"
             value={manualInput}
             onChange={(e) => setManualInput(e.target.value)}
             placeholder={
@@ -228,7 +228,7 @@ export function VoiceAssistantPanel() {
         <div className="flex shrink-0 items-center gap-0.5 border-s border-border-color ps-1.5">
           <button
             type="button"
-            className={`btn btn-ghost h-7 w-7 rounded-full p-0 ${showTextInput ? "bg-bg-muted" : ""}`}
+            className="btn btn-primary h-7 w-7 rounded-full p-0"
             onClick={() => setShowTextInput((v) => !v)}
             aria-label="Toggle command text input"
             title="Type command"
@@ -237,7 +237,7 @@ export function VoiceAssistantPanel() {
           </button>
           <button
             type="button"
-            className={`btn btn-ghost h-7 w-7 rounded-full p-0 ${showHelp ? "bg-bg-muted" : ""}`}
+            className="btn btn-primary h-7 w-7 rounded-full p-0"
             onClick={() => setShowHelp((v) => !v)}
             aria-label="Toggle supported voice commands"
             title="Commands"
@@ -246,7 +246,7 @@ export function VoiceAssistantPanel() {
           </button>
           <button
             type="button"
-            className="btn btn-ghost h-7 w-7 rounded-full p-0"
+            className="btn btn-primary h-7 w-7 rounded-full p-0"
             onClick={() => {
               stopListening();
               setDrawerOpen(false);

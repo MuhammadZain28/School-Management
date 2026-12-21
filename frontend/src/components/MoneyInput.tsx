@@ -24,7 +24,7 @@ export const MoneyInput = React.forwardRef<HTMLInputElement, MoneyInputProps>(
               onChange(raw);
             }
           }}
-          className={`h-10 w-full rounded-lg border border-border-input bg-bg-card pl-10 pr-3 text-sm tabular-nums text-text-main placeholder:text-text-muted focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-border-focus ${className}`}
+          className={`h-10 w-full rounded-sm border border-border-input bg-bg-card pl-10 pr-3 text-sm tabular-nums text-text-main placeholder:text-text-muted focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-border-focus ${className}`}
           {...rest}
         />
       </div>

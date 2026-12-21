@@ -796,6 +796,10 @@ li {
   @apply flex flex-col gap-1.5;
 }
 
+.field-wrap-highlighted :is(input, select, textarea) {
+  @apply ring-2 ring-primary;
+}
+
 .input-wrap {
   @apply relative flex items-center;
 }
@@ -805,7 +809,7 @@ li {
 }
 
 .input-wrap .input-field {
-  @apply h-11 w-full rounded-lg border border-border-input bg-bg-card px-3.5 pl-10 text-sm text-text-main placeholder:text-text-muted transition-colors focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-border-focus;
+  @apply h-11 w-full rounded-sm border border-border-input bg-bg-card px-3.5 pl-10 text-sm text-text-main placeholder:text-text-muted transition-colors focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-border-focus;
 }
 
 select.input-field {
@@ -825,7 +829,7 @@ select.input-field {
 }
 
 .select-wrap .select-field {
-  @apply h-11 w-full rounded-lg border border-border-input bg-bg-card pl-3.5 pr-8 text-sm text-text-main placeholder:text-text-muted transition-colors focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-border-focus;
+  @apply h-11 w-full rounded-sm border border-border-input bg-bg-card pl-3.5 pr-8 text-sm text-text-main placeholder:text-text-muted transition-colors focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-border-focus;
 }
 
 .checkbox-field,

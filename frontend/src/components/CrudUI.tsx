@@ -67,8 +67,8 @@ export function FormField({
 }) {
   return (
     <label
-      className={`field-wrap rounded-lg transition-all ${
-        highlighted ? "ring-2 ring-primary" : ""
+      className={`field-wrap transition-all ${
+        highlighted ? "field-wrap-highlighted" : ""
       } ${className}`}
     >
       <span className="flex items-center gap-1 text-xs font-semibold text-text-main">
@@ -92,7 +92,7 @@ export function FormField({
 }
 
 export const inputClass =
-  "h-10 w-full rounded-lg border border-border-input bg-bg-card px-3 text-sm text-text-main placeholder:text-text-muted";
+  "h-10 w-full rounded-sm border border-border-input bg-bg-card px-3 text-sm text-text-main placeholder:text-text-muted focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-border-focus";
 
 export function LoadingState({ label = "Loading..." }: { label?: string }) {
   return (

@@ -50,7 +50,7 @@ export function DataTable<T>({
           <label className="field-wrap max-w-sm">
             <span>{search.label}</span>
             <input
-              className="h-10 w-full rounded-lg border border-border-input bg-bg-card px-3 text-sm text-text-main placeholder:text-text-muted focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-border-focus"
+              className="h-10 w-full rounded-sm border border-border-input bg-bg-card px-3 text-sm text-text-main placeholder:text-text-muted focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-border-focus"
               type="search"
               aria-label={search.label}
               placeholder={search.placeholder}
